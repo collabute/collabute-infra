@@ -11,6 +11,20 @@ Notes per key:
 Not needed on AWS: `S3_ACCESS_KEY`/`S3_SECRET_KEY` (gateway) and `S3_ARTIFACTS_ACCESS_KEY`/`S3_ARTIFACTS_SECRET_KEY`
 (meeting-service). Storage is S3 in this account, reached with the ECS task role / DEV host role.
 
+## Already rotated and stored
+
+| Key | Where | Rotated on |
+|---|---|---|
+| `GRAPH_DB_PASSWORD` | prod + dev: gateway, cron | 2026-10-22 (new Memgraph user `gateway_20261022`) |
+| `GITHUB_APP_WEBHOOK_SECRET` | prod + dev: gateway | 2026-10-22 |
+| `GITHUB_APP_PRIVATE_KEY` | prod + dev: gateway | 2026-10-22 (delete the old key in GitHub) |
+| `GOOGLE_CLIENT_SECRET` | prod: gateway, cron (client `23692612431-g3ks...`); dev: gateway, cron (client `...vvo5...`) | 2026-10-22, old secrets disabled |
+| `GOOGLE_WEB_CLIENT_SECRET` | prod + dev: gateway (client `...6tj7...`, also WorkOS Google sign-in) | 2026-10-22, WorkOS updated, old secret disabled |
+| `GOOGLE_CALENDAR_WEB_CLIENT_SECRET` | dev: gateway | 2026-10-22, old secret disabled |
+| `GOOGLE_GMAIL_WEB_CLIENT_SECRET` | dev: gateway | 2026-10-22, old secret disabled |
+
+`communication/GOOGLE_CLIENT_SECRET` is a placeholder (`not-required-for-this-service`), stored as plain config.
+
 ## PROD
 
 | Key | Processes | Note |
