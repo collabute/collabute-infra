@@ -1,0 +1,8 @@
+{
+  "app": "npx tsx bin/app.ts",
+  "context": {
+    "@aws-cdk/aws-iam:minimizePolicies": true,
+    "prodCertificateArn": "arn:aws:acm:us-east-1:529710251156:certificate/ddf32c31-0c9e-427b-9856-82a9ab82f397",
+    "servicesEnabled": false
+  }
+}

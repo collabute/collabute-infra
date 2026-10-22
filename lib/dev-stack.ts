@@ -1,0 +1,112 @@
+import { CfnOutput, Stack, Tags, type StackProps } from "aws-cdk-lib"
+import * as ec2 from "aws-cdk-lib/aws-ec2"
+import * as iam from "aws-cdk-lib/aws-iam"
+import * as s3assets from "aws-cdk-lib/aws-s3-assets"
+import * as ssm from "aws-cdk-lib/aws-ssm"
+import type { Construct } from "constructs"
+import { ACCOUNT, IMAGES, REGION } from "./config.ts"
+import { buildDevBundle } from "./dev-bundle.ts"
+import { DEV_INSTANCE_PARAM } from "./shared-stack.ts"
+
+const MEMGRAPH_SG = "sg-08a9aded18942cc48"
+const BUNDLE_PARAM = "/collabute/dev/_host/bundle"
+
+/**
+ * DEV: every process on one Graviton host with Docker Compose. Caddy
+ * terminates TLS (Let's Encrypt) for the *-dev.collabute.ai hostnames; Valkey
+ * runs as a container. No SSH: access is SSM Session Manager.
+ */
+export class DevStack extends Stack {
+  constructor(scope: Construct, id: string, props: StackProps) {
+    super(scope, id, props)
+
+    const vpc = ec2.Vpc.fromLookup(this, "DefaultVpc", { isDefault: true })
+    const sg = new ec2.SecurityGroup(this, "HostSg", { vpc, description: "collabute dev host", allowAllIpv6Outbound: true })
+    sg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(80), "HTTP (ACME + redirect)")
+    sg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), "HTTPS")
+    sg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.udp(443), "HTTP/3")
+
+    const bundle = new s3assets.Asset(this, "Bundle", { path: buildDevBundle() })
+    new ssm.StringParameter(this, "BundleParam", { parameterName: BUNDLE_PARAM, stringValue: bundle.s3ObjectUrl })
+
+    const role = new iam.Role(this, "HostRole", {
+      roleName: "collabute-dev-host",
+      assumedBy: new iam.ServicePrincipal("ec2.amazonaws.com"),
+      managedPolicies: [
+        iam.ManagedPolicy.fromAwsManagedPolicyName("AmazonSSMManagedInstanceCore"),
+        iam.ManagedPolicy.fromAwsManagedPolicyName("AmazonEC2ContainerRegistryReadOnly"),
+      ],
+    })
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ["ssm:GetParametersByPath", "ssm:GetParameter"],
+        resources: [
+          `arn:aws:ssm:${REGION}:${ACCOUNT}:parameter/collabute/dev`,
+          `arn:aws:ssm:${REGION}:${ACCOUNT}:parameter/collabute/dev/*`,
+        ],
+      }),
+    )
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ["kms:Decrypt"],
+        resources: ["*"],
+        conditions: { StringEquals: { "kms:ViaService": `ssm.${REGION}.amazonaws.com` } },
+      }),
+    )
+    bundle.grantRead(role)
+
+    const userData = ec2.UserData.forLinux()
+    userData.addCommands(
+      "set -euxo pipefail",
+      "dnf install -y docker unzip python3",
+      "systemctl enable --now docker",
+      "mkdir -p /usr/local/lib/docker/cli-plugins /opt/collabute",
+      "curl -fsSL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-aarch64 -o /usr/local/lib/docker/cli-plugins/docker-compose",
+      "chmod +x /usr/local/lib/docker/cli-plugins/docker-compose",
+      // Entry point for CI and humans: fetch the current bundle, then deploy.
+      "cat > /usr/local/bin/collabute-deploy <<'EOF'",
+      "#!/bin/bash",
+      "set -euo pipefail",
+      `url=$(aws ssm get-parameter --region ${REGION} --name ${BUNDLE_PARAM} --query Parameter.Value --output text)`,
+      `aws s3 cp --region ${REGION} --quiet "$url" /tmp/collabute-bundle.zip`,
+      "unzip -o -q /tmp/collabute-bundle.zip -d /opt/collabute",
+      'exec bash /opt/collabute/deploy.sh "${1:-all}"',
+      "EOF",
+      "chmod +x /usr/local/bin/collabute-deploy",
+      "collabute-deploy all || echo 'first deploy incomplete (images or secrets missing); rerun collabute-deploy'",
+    )
+
+    const host = new ec2.Instance(this, "Host", {
+      instanceName: "collabute-dev",
+      vpc,
+      vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
+      instanceType: ec2.InstanceType.of(ec2.InstanceClass.T4G, ec2.InstanceSize.MEDIUM),
+      machineImage: ec2.MachineImage.latestAmazonLinux2023({ cpuType: ec2.AmazonLinuxCpuType.ARM_64 }),
+      securityGroup: sg,
+      role,
+      userData,
+      requireImdsv2: true,
+      associatePublicIpAddress: true,
+      blockDevices: [
+        { deviceName: "/dev/xvda", volume: ec2.BlockDeviceVolume.ebs(40, { volumeType: ec2.EbsDeviceVolumeType.GP3, encrypted: true }) },
+      ],
+    })
+    Tags.of(host).add("collabute-role", "dev-host") // deploy roles may only Run Command on this tag
+
+    const eip = new ec2.CfnEIP(this, "Eip", { instanceId: host.instanceId, tags: [{ key: "Name", value: "collabute-dev" }] })
+    new ssm.StringParameter(this, "InstanceIdParam", { parameterName: DEV_INSTANCE_PARAM, stringValue: host.instanceId })
+
+    new ec2.CfnSecurityGroupIngress(this, "MemgraphFromDev", {
+      groupId: MEMGRAPH_SG,
+      ipProtocol: "tcp",
+      fromPort: 7687,
+      toPort: 7687,
+      cidrIp: `${eip.attrPublicIp}/32`,
+      description: "collabute dev host",
+    })
+
+    new CfnOutput(this, "PublicIp", { value: eip.attrPublicIp })
+    new CfnOutput(this, "InstanceId", { value: host.instanceId })
+    new CfnOutput(this, "Images", { value: Object.values(IMAGES).map((i) => i.ecr).join(",") })
+  }
+}
