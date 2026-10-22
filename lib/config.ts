@@ -36,6 +36,8 @@ export type ProcessDef = {
   prod: Sizing & { count: number }
   /** Seconds to wait before ALB health checks count (gateway migrates on boot). */
   healthGraceSeconds?: number
+  /** SSM keys without which the process can't do anything; PROD runs 0 tasks until they exist. */
+  requiresSsm?: string[]
 }
 
 export const PROCESSES: ProcessDef[] = [
@@ -102,6 +104,7 @@ export const PROCESSES: ProcessDef[] = [
     image: "communication",
     command: ["node", "dist/imessage/imessage.worker.js"],
     prod: { cpu: 256, memoryMiB: 512, count: 1 },
+    requiresSsm: ["PHOTON_PROJECT_SECRET"], // exits immediately without Photon credentials
   },
 ]
 

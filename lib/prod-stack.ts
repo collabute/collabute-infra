@@ -218,7 +218,10 @@ export class ProdStack extends Stack {
         serviceName: proc.id,
         cluster,
         taskDefinition: taskDef,
-        desiredCount: props.servicesEnabled ? proc.prod.count : 0,
+        desiredCount:
+          props.servicesEnabled && (proc.requiresSsm ?? []).every((k) => k in props.processEnv[proc.id].fromSsm)
+            ? proc.prod.count
+            : 0,
         securityGroups: [tasksSg],
         vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
         assignPublicIp: false,
