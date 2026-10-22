@@ -8,6 +8,9 @@ Notes per key:
 - **separate values**: Railway had different values on different processes. Set each group on its own.
 - **same as PROD**: DEV used the identical value. Give DEV its own value this time.
 
+Not needed on AWS: `S3_ACCESS_KEY`/`S3_SECRET_KEY` (gateway) and `S3_ARTIFACTS_ACCESS_KEY`/`S3_ARTIFACTS_SECRET_KEY`
+(meeting-service). Storage is S3 in this account, reached with the ECS task role / DEV host role.
+
 ## PROD
 
 | Key | Processes | Note |
@@ -51,10 +54,6 @@ Notes per key:
 | `RECALL_API_KEY` | meeting-service, meeting-cron |  |
 | `RECALL_WEBHOOK_SECRET` | meeting-service, meeting-cron |  |
 | `RESEND_API_KEY` | gateway, cron |  |
-| `S3_ACCESS_KEY` | gateway |  |
-| `S3_ARTIFACTS_ACCESS_KEY` | meeting-service |  |
-| `S3_ARTIFACTS_SECRET_KEY` | meeting-service |  |
-| `S3_SECRET_KEY` | gateway |  |
 | `SLACK_CLIENT_SECRET` | gateway, cron, communication |  |
 | `SLACK_SIGNING_SECRET` | gateway, cron, communication |  |
 | `SONIOX_API_KEY` | meeting-service |  |
@@ -121,10 +120,6 @@ Empty on Railway: kept as empty strings, nothing to set unless you start using t
 | `RECALL_API_KEY` | gateway, meeting-service, meeting-cron | same as PROD |
 | `RECALL_WEBHOOK_SECRET` | gateway, meeting-service, meeting-cron | same as PROD |
 | `RESEND_API_KEY` | gateway | same as PROD |
-| `S3_ACCESS_KEY` | gateway |  |
-| `S3_ARTIFACTS_ACCESS_KEY` | meeting-service |  |
-| `S3_ARTIFACTS_SECRET_KEY` | meeting-service |  |
-| `S3_SECRET_KEY` | gateway |  |
 | `SLACK_CLIENT_SECRET` | gateway, communication | same as PROD |
 | `SLACK_SIGNING_SECRET` | gateway, communication | same as PROD |
 | `SONIOX_API_KEY` | meeting-service | same as PROD |

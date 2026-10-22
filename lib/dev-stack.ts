@@ -6,6 +6,7 @@ import * as ssm from "aws-cdk-lib/aws-ssm"
 import type { Construct } from "constructs"
 import { ACCOUNT, IMAGES, REGION } from "./config.ts"
 import { buildDevBundle } from "./dev-bundle.ts"
+import { FilesBucket } from "./files-bucket.ts"
 import { DEV_INSTANCE_PARAM } from "./shared-stack.ts"
 
 const MEMGRAPH_SG = "sg-08a9aded18942cc48"
@@ -54,6 +55,7 @@ export class DevStack extends Stack {
       }),
     )
     bundle.grantRead(role)
+    const files = new FilesBucket(this, "Files", "dev", [role])
 
     const userData = ec2.UserData.forLinux()
     userData.addCommands(
@@ -107,6 +109,7 @@ export class DevStack extends Stack {
 
     new CfnOutput(this, "PublicIp", { value: eip.attrPublicIp })
     new CfnOutput(this, "InstanceId", { value: host.instanceId })
+    new CfnOutput(this, "FilesBucket", { value: files.bucket.bucketName })
     new CfnOutput(this, "Images", { value: Object.values(IMAGES).map((i) => i.ecr).join(",") })
   }
 }

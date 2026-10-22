@@ -20,6 +20,7 @@ import {
   type ProcessDef,
 } from "./config.ts"
 import { PROD_CLUSTER } from "./shared-stack.ts"
+import { FilesBucket } from "./files-bucket.ts"
 import type { ProcessEnv } from "./ssm-env.ts"
 
 /** Security group of the Memgraph EC2 hosts (collabute-gateway/infra/aws/memgraph). */
@@ -119,6 +120,8 @@ export class ProdStack extends Stack {
       roleName: "collabute-prod-ecs-task",
       assumedBy: new iam.ServicePrincipal("ecs-tasks.amazonaws.com"),
     })
+
+    const files = new FilesBucket(this, "Files", "prod", [taskRole])
 
     const alb = new elbv2.ApplicationLoadBalancer(this, "Alb", {
       loadBalancerName: "collabute-prod",
@@ -229,6 +232,7 @@ export class ProdStack extends Stack {
     new CfnOutput(this, "AlbDnsName", { value: alb.loadBalancerDnsName })
     new CfnOutput(this, "NatPublicIp", { value: natEip.attrPublicIp })
     new CfnOutput(this, "RedisEndpoint", { value: redis.attrPrimaryEndPointAddress })
+    new CfnOutput(this, "FilesBucket", { value: files.bucket.bucketName })
   }
 
   private taskDefinition(

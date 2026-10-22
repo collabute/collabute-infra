@@ -38,6 +38,9 @@ const PUBLIC_KEYS = new Set([
   "MEETING_CAPTURE_PARTICIPANT_EMAIL_KEY_VERSION",
 ])
 
+// Railway bucket keys. On AWS the services reach S3 with their IAM role.
+const NOT_NEEDED_ON_AWS = new Set(["S3_ACCESS_KEY", "S3_SECRET_KEY", "S3_ARTIFACTS_ACCESS_KEY", "S3_ARTIFACTS_SECRET_KEY"])
+
 const RAILWAY_INTERNAL: Record<string, string> = {
   "collabute-gateway": "gateway",
   "collabute-meeting-service": "meeting-service",
@@ -119,6 +122,7 @@ async function main() {
         if (key.startsWith("RAILWAY_") || INFRA_OWNED_KEYS.has(key)) continue
 
         if (isSecret(key, raw)) {
+          if (NOT_NEEDED_ON_AWS.has(key) && raw !== "") continue
           if (raw === "") {
             // Nothing to rotate; keep the key present (as "") in case a config schema requires it.
             emptySecrets.set(key, [...(emptySecrets.get(key) ?? []), proc.id])

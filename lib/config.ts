@@ -105,6 +105,17 @@ export const PROCESSES: ProcessDef[] = [
   },
 ]
 
+/**
+ * Object storage, one bucket per env. Names match the Railway buckets they
+ * replace: the gateway stores `s3://<bucket>/...` on HubDocument nodes and in
+ * feedback_items.file_urls and checks the bucket on read, so keeping the name
+ * avoids rewriting data.
+ */
+export const FILES_BUCKET: Record<EnvName, string> = {
+  prod: "collabute-files-jz2lqr2rc",
+  dev: "documents-2fnk9s72zuezyne",
+}
+
 export const DOMAIN = "collabute.ai"
 
 export function publicHostname(env: EnvName, host: string): string {
