@@ -353,7 +353,7 @@ export class ProdStack extends Stack {
       environment.INNGEST_SERVE_ORIGIN = internalUrl("prod", proc.id)
       environment.INNGEST_SERVE_PATH = INNGEST_SERVE_PATHS[proc.id]
     }
-    if (proc.id === "gateway") environment.MIGRATION_ENVIRONMENT = "PROD" // replaces RAILWAY_ENVIRONMENT_NAME
+    if (proc.id === "gateway") environment.MIGRATION_ENVIRONMENT = "PROD" // check-migrations requires the audit DB URL in PROD
 
     taskDef.addContainer("app", {
       image: ecs.ContainerImage.fromEcrRepository(repo, "prod"),

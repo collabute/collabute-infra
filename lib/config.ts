@@ -21,8 +21,6 @@ type Sizing = { cpu: number; memoryMiB: number }
 export type ProcessDef = {
   /** SSM path segment and container/compose name. */
   id: string
-  /** Railway service name the env vars were copied from. */
-  railwayName: string
   image: ImageId
   /** Overrides the image CMD. Unset keeps the Dockerfile CMD. */
   command?: string[]
@@ -43,7 +41,6 @@ export type ProcessDef = {
 export const PROCESSES: ProcessDef[] = [
   {
     id: "gateway",
-    railwayName: "collabute-gateway",
     image: "gateway",
     command: ["sh", "scripts/start.sh"],
     port: 8080,
@@ -54,7 +51,6 @@ export const PROCESSES: ProcessDef[] = [
   },
   {
     id: "cron",
-    railwayName: "collabute-cron",
     image: "gateway",
     command: ["node", "dist/jobs/cron-runner.job.js"],
     schedule: "*/15 * * * ? *",
@@ -62,7 +58,6 @@ export const PROCESSES: ProcessDef[] = [
   },
   {
     id: "meeting-service",
-    railwayName: "collabute-meeting-service",
     image: "meeting",
     command: ["node", "dist/src/main.js"],
     port: 3001,
@@ -72,7 +67,6 @@ export const PROCESSES: ProcessDef[] = [
   },
   {
     id: "meeting-cron",
-    railwayName: "collabute-meeting-cron",
     image: "meeting",
     command: ["node", "dist/src/jobs/cron-runner.job.js"],
     schedule: "*/5 * * * ? *",
@@ -80,7 +74,6 @@ export const PROCESSES: ProcessDef[] = [
   },
   {
     id: "task-management",
-    railwayName: "collabute-task-management-service",
     image: "task",
     command: ["node", "dist/src/main.js"],
     port: 3004,
@@ -90,7 +83,6 @@ export const PROCESSES: ProcessDef[] = [
   },
   {
     id: "communication",
-    railwayName: "collabute-communication-service",
     image: "communication",
     command: ["node", "dist/main.js"],
     port: 3003,
@@ -100,7 +92,6 @@ export const PROCESSES: ProcessDef[] = [
   },
   {
     id: "imessage-worker",
-    railwayName: "collabute-imessage-worker",
     image: "communication",
     command: ["node", "dist/imessage/imessage.worker.js"],
     prod: { cpu: 256, memoryMiB: 512, count: 1 },
@@ -109,7 +100,7 @@ export const PROCESSES: ProcessDef[] = [
 ]
 
 /**
- * Object storage, one bucket per env. Names match the Railway buckets they
+ * Object storage, one bucket per env. Names match the buckets they
  * replace: the gateway stores `s3://<bucket>/...` on HubDocument nodes and in
  * feedback_items.file_urls and checks the bucket on read, so keeping the name
  * avoids rewriting data.
@@ -141,7 +132,8 @@ export function internalUrl(env: EnvName, id: string): string {
  */
 export function infraEnv(env: EnvName, redisUrl: string): Record<string, string> {
   return {
-    ...(env === "prod" ? { INNGEST_BASE_URL: INNGEST_INTERNAL_URL, INNGEST_DEV: "0" } : {}),
+    INNGEST_BASE_URL: inngestUrl(env),
+    INNGEST_DEV: "0",
     REDIS_URL: redisUrl,
     API_GATEWAY_URL: internalUrl(env, "gateway"),
     MEETING_SERVICE_URL: internalUrl(env, "meeting-service"),
@@ -152,7 +144,7 @@ export function infraEnv(env: EnvName, redisUrl: string): Record<string, string>
   }
 }
 
-/** Keys never copied to SSM: Railway-only, or provided by infraEnv()/PORT. */
+/** Keys never read from SSM: provided by infraEnv()/PORT, or legacy Redis settings. */
 export const INFRA_OWNED_KEYS = new Set([
   "PORT",
   "REDIS_URL",
@@ -170,16 +162,16 @@ export const INFRA_OWNED_KEYS = new Set([
   "COMMUNICATION_SERVICE_URL",
 ])
 
-/** INFRA_OWNED_KEYS plus the PROD-only Inngest wiring (DEV keeps Inngest Cloud settings from SSM). */
-export function infraOwnedKeys(env: EnvName): Set<string> {
-  if (env === "dev") return INFRA_OWNED_KEYS
+/** INFRA_OWNED_KEYS plus the Inngest wiring, which points at our own Inngest server in both envs. */
+export function infraOwnedKeys(_env: EnvName): Set<string> {
   return new Set([...INFRA_OWNED_KEYS, "INNGEST_BASE_URL", "INNGEST_DEV", "INNGEST_SERVE_HOST", "INNGEST_SERVE_ORIGIN", "INNGEST_SERVE_PATH"])
 }
 
 /**
- * Self-hosted Inngest, PROD only (DEV uses Inngest Cloud). Private: apps reach
- * it through Cloud Map, and the dashboard is opened with an SSM port forward.
- * Its env lives under /collabute/prod/inngest/ (keys, INNGEST_POSTGRES_URI).
+ * Self-hosted Inngest in both envs. Private: PROD apps reach it through Cloud
+ * Map, DEV apps through the compose network, and the dashboard is opened with
+ * an SSM port forward. Its env lives under /collabute/<env>/inngest/ (keys;
+ * PROD also INNGEST_POSTGRES_URI, DEV keeps state in SQLite and Valkey db 1).
  */
 export const INNGEST = {
   id: "inngest",
@@ -192,7 +184,11 @@ export const INNGEST = {
 }
 export const INNGEST_INTERNAL_URL = `http://${INNGEST.id}.${PROD_NAMESPACE}:${INNGEST.port}`
 
-/** Serve endpoints the PROD Inngest server syncs, by process id. */
+export function inngestUrl(env: EnvName): string {
+  return env === "prod" ? INNGEST_INTERNAL_URL : `http://${INNGEST.id}:${INNGEST.port}`
+}
+
+/** Serve endpoints the Inngest server syncs, by process id. */
 export const INNGEST_SERVE_PATHS: Record<string, string> = {
   gateway: "/api/inngest-gateway",
   "meeting-service": "/api/inngest",
