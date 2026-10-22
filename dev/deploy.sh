@@ -21,31 +21,36 @@ for t in systemd/*.timer; do systemctl enable --now "$(basename "$t")" >/dev/nul
 
 aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "$registry" >/dev/null
 
-services=$(python3 - "$target" <<'EOF'
+# "<id> <image-ref> <scheduled 0|1>" for each process built from the target image.
+mapfile -t rows < <(python3 - "$target" <<'PY'
 import json, sys
 t = sys.argv[1]
-procs = json.load(open("infra.json"))["processes"]
-print(" ".join(p["id"] for p in procs if not p["scheduled"] and (t == "all" or p["image"] == t)))
-EOF
+for p in json.load(open("infra.json"))["processes"]:
+    if t == "all" or p["image"] == t:
+        print(p["id"], p["imageRef"], int(p["scheduled"]))
+PY
 )
-scheduled=$(python3 - "$target" <<'EOF'
-import json, sys
-t = sys.argv[1]
-procs = json.load(open("infra.json"))["processes"]
-print(" ".join(p["id"] for p in procs if p["scheduled"] and (t == "all" or p["image"] == t)))
-EOF
-)
+[ ${#rows[@]} -gt 0 ] || { echo "no processes for image '$target'" >&2; exit 1; }
 
 compose="docker compose -f compose.yml -f compose.env.yml"
-# An image that hasn't been built yet shouldn't block the others.
-for s in $services $scheduled; do $compose --profile cron pull -q "$s" || echo "WARN: no image for $s yet"; done
 $compose up -d redis caddy
-for s in $services; do
-  if docker image inspect "$($compose config --images "$s" 2>/dev/null | head -1)" >/dev/null 2>&1; then
-    $compose up -d --no-deps "$s"
+
+missing=0
+for row in "${rows[@]}"; do
+  read -r id ref scheduled <<<"$row"
+  # An image that hasn't been built yet shouldn't block the others.
+  docker pull -q "$ref" >/dev/null 2>&1 || true
+  if ! docker image inspect "$ref" >/dev/null 2>&1; then
+    echo "WARN: $ref not in ECR yet, skipping $id"
+    missing=$((missing + 1))
+    continue
   fi
+  # Scheduled processes only need the image; their systemd timer runs them.
+  [ "$scheduled" = 1 ] || $compose up -d --no-deps "$id"
 done
+
 # Picks up a changed Caddyfile without dropping connections.
 $compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true
 docker image prune -f >/dev/null
 $compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
+[ "$missing" -eq 0 ] || echo "$missing process(es) skipped: image not built yet"
