@@ -36,7 +36,15 @@ Not needed on AWS: `S3_ACCESS_KEY`/`S3_SECRET_KEY` (gateway) and `S3_ARTIFACTS_A
 | `CALENDLY_CLIENT_SECRET`, `CALENDLY_WEBHOOK_SIGNING_KEY` (+ new `CALENDLY_CLIENT_ID`) | prod: gateway; new Calendly app, old app deleted (its one connection must reconnect) | 2026-10-22 |
 | `CALCOM_CLIENT_SECRET` | prod: gateway | 2026-10-22 |
 
-Not needed: `JWT_SECRET` and `POSTGRES_PASSWORD` are not read by any service.
+| `ENCRYPTION_KEY` | prod: all 6 processes. 70 stored values re-encrypted in one transaction (63 columns, 6 `organization_integration_settings.config` paths) and verified | 2026-10-22 |
+| `TOKEN_ENCRYPTION_KEY` | prod: communication, imessage-worker. `slack_workspaces.access_token` re-encrypted | 2026-10-22 |
+| `MEETING_CAPTURE_PARTICIPANT_EMAIL_KEY_BASE64`, `_HMAC_SECRET` (`_KEY_VERSION` now `2`) | prod: meeting-service, meeting-cron. No rows held participant emails, nothing to migrate | 2026-10-22 |
+| `CAPTURE_BOT_AUTHORITY_KEYS_JSON` (active key id `prod_20261022`) | prod: meeting-service, meeting-cron. All 41 old leases had expired | 2026-10-22 |
+| `MCP_OAUTH_JWT_SECRET` | prod: gateway. New; MCP token hashes no longer fall back to `WORKOS_ACTIONS_SECRET` | 2026-10-22 |
+
+Side effects to expect: the one iMessage connection must re-verify (its phone hash used the old `INTERNAL_SERVICE_KEY`), connected MCP clients must re-authorize, and the Slack bot token kept working through the re-encryption, so revoke it and reinstall the app.
+
+Not needed: `GOOGLE_TOKEN_ENCRYPTION_KEY`, `JWT_SECRET` and `POSTGRES_PASSWORD` are not read by any service.
 
 `communication/GOOGLE_CLIENT_SECRET` is a placeholder (`not-required-for-this-service`), stored as plain config.
 
