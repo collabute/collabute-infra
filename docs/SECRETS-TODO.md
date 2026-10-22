@@ -32,6 +32,10 @@ Not needed on AWS: `S3_ACCESS_KEY`/`S3_SECRET_KEY` (gateway) and `S3_ARTIFACTS_A
 
 | `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY` | prod: generated for the self-hosted server (+ `inngest/INNGEST_POSTGRES_URI`); DEV still needs keys from Inngest Cloud | 2026-10-22 |
 
+| `LINEAR_WEBHOOK_SECRET`, `JIRA_CLIENT_SECRET` | prod: gateway, cron, task-management | 2026-10-22 |
+| `CALENDLY_CLIENT_SECRET`, `CALENDLY_WEBHOOK_SIGNING_KEY` (+ new `CALENDLY_CLIENT_ID`) | prod: gateway; new Calendly app, old app deleted (its one connection must reconnect) | 2026-10-22 |
+| `CALCOM_CLIENT_SECRET` | prod: gateway | 2026-10-22 |
+
 Not needed: `JWT_SECRET` and `POSTGRES_PASSWORD` are not read by any service.
 
 `communication/GOOGLE_CLIENT_SECRET` is a placeholder (`not-required-for-this-service`), stored as plain config.
