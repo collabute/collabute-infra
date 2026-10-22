@@ -138,6 +138,7 @@ export function internalUrl(env: EnvName, id: string): string {
  */
 export function infraEnv(env: EnvName, redisUrl: string): Record<string, string> {
   return {
+    ...(env === "prod" ? { INNGEST_BASE_URL: INNGEST_INTERNAL_URL, INNGEST_DEV: "0" } : {}),
     REDIS_URL: redisUrl,
     API_GATEWAY_URL: internalUrl(env, "gateway"),
     MEETING_SERVICE_URL: internalUrl(env, "meeting-service"),
@@ -165,6 +166,36 @@ export const INFRA_OWNED_KEYS = new Set([
   "TASKS_SERVICE_URL",
   "COMMUNICATION_SERVICE_URL",
 ])
+
+/** INFRA_OWNED_KEYS plus the PROD-only Inngest wiring (DEV keeps Inngest Cloud settings from SSM). */
+export function infraOwnedKeys(env: EnvName): Set<string> {
+  if (env === "dev") return INFRA_OWNED_KEYS
+  return new Set([...INFRA_OWNED_KEYS, "INNGEST_BASE_URL", "INNGEST_DEV", "INNGEST_SERVE_HOST", "INNGEST_SERVE_ORIGIN", "INNGEST_SERVE_PATH"])
+}
+
+/**
+ * Self-hosted Inngest, PROD only (DEV uses Inngest Cloud). Private: apps reach
+ * it through Cloud Map, and the dashboard is opened with an SSM port forward.
+ * Its env lives under /collabute/prod/inngest/ (keys, INNGEST_POSTGRES_URI).
+ */
+export const INNGEST = {
+  id: "inngest",
+  image: "inngest/inngest:v1.46.0",
+  port: 8288,
+  cpu: 512,
+  memoryMiB: 1024,
+  /** Seconds between re-syncs of every app's functions (picks up redeploys). */
+  pollIntervalSeconds: 60,
+}
+export const INNGEST_INTERNAL_URL = `http://${INNGEST.id}.${PROD_NAMESPACE}:${INNGEST.port}`
+
+/** Serve endpoints the PROD Inngest server syncs, by process id. */
+export const INNGEST_SERVE_PATHS: Record<string, string> = {
+  gateway: "/api/inngest-gateway",
+  "meeting-service": "/api/inngest",
+  "task-management": "/inngest",
+  communication: "/inngest",
+}
 
 export function ssmPrefix(env: EnvName, processId: string): string {
   return `/collabute/${env}/${processId}/`

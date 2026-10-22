@@ -30,6 +30,8 @@ Not needed on AWS: `S3_ACCESS_KEY`/`S3_SECRET_KEY` (gateway) and `S3_ARTIFACTS_A
 | `POSTHOG_LIFECYCLE_WEBHOOK_SECRET` | prod: gateway (set the same value on the PostHog destination header) | 2026-10-22 |
 | `INTERNAL_SERVICE_KEY`, `WORKOS_COOKIE_PASSWORD`, `EMAIL_PREFERENCE_TOKEN_SECRET` | prod + dev, generated (separate values per env) | 2026-10-22 |
 
+| `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY` | prod: generated for the self-hosted server (+ `inngest/INNGEST_POSTGRES_URI`); DEV still needs keys from Inngest Cloud | 2026-10-22 |
+
 Not needed: `JWT_SECRET` and `POSTGRES_PASSWORD` are not read by any service.
 
 `communication/GOOGLE_CLIENT_SECRET` is a placeholder (`not-required-for-this-service`), stored as plain config.

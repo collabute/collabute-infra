@@ -1,5 +1,5 @@
 import { GetParametersByPathCommand, SSMClient, type Parameter } from "@aws-sdk/client-ssm"
-import { INFRA_OWNED_KEYS, REGION, ssmPrefix, type EnvName } from "./config.ts"
+import { REGION, infraOwnedKeys, ssmPrefix, type EnvName } from "./config.ts"
 
 // Must match scripts/seed-ssm-from-railway.ts.
 export const EMPTY_SENTINEL = "__EMPTY__"
@@ -30,10 +30,11 @@ export async function loadProcessEnv(env: EnvName, processId: string): Promise<P
     NextToken = page.NextToken
   } while (NextToken)
 
+  const owned = infraOwnedKeys(env)
   const result: ProcessEnv = { fromSsm: {}, empty: [] }
   for (const p of params) {
     const key = p.Name!.slice(prefix.length)
-    if (INFRA_OWNED_KEYS.has(key)) continue
+    if (owned.has(key)) continue
     // SecureString values come back encrypted here, so only plain Strings can be the sentinel.
     if (p.Type === "String" && p.Value === EMPTY_SENTINEL) result.empty.push(key)
     else result.fromSsm[key] = p.Name!

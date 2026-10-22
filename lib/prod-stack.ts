@@ -12,6 +12,9 @@ import type { Construct } from "constructs"
 import {
   ACCOUNT,
   IMAGES,
+  INNGEST,
+  INNGEST_SERVE_PATHS,
+  internalUrl,
   PROCESSES,
   PROD_NAMESPACE,
   REGION,
@@ -28,6 +31,8 @@ const MEMGRAPH_SG = "sg-08a9aded18942cc48"
 
 export type ProdStackProps = StackProps & {
   processEnv: Record<string, ProcessEnv>
+  /** SSM-backed env of the self-hosted Inngest server (/collabute/prod/inngest/). */
+  inngestEnv: ProcessEnv
   /** ACM certificate covering every public PROD hostname. */
   certificateArn: string
   /** false: create everything with 0 tasks and disabled schedules (secrets not in SSM yet). */
@@ -122,6 +127,24 @@ export class ProdStack extends Stack {
     })
 
     const files = new FilesBucket(this, "Files", "prod", [taskRole])
+
+    // Self-hosted Inngest. Its queue gets its own Valkey so a backlog can't
+    // evict app cache keys or locks.
+    const inngestRedis = new elasticache.CfnReplicationGroup(this, "InngestRedis", {
+      replicationGroupId: "collabute-prod-inngest",
+      replicationGroupDescription: "collabute prod inngest queue",
+      engine: "valkey",
+      engineVersion: "8.0",
+      cacheNodeType: "cache.t4g.micro",
+      numCacheClusters: 1,
+      automaticFailoverEnabled: false,
+      transitEncryptionEnabled: true,
+      atRestEncryptionEnabled: true,
+      cacheSubnetGroupName: redisSubnets.ref,
+      securityGroupIds: [redisSg.securityGroupId],
+    })
+    inngestRedis.addResourceDependency(redisSubnets)
+    this.inngestService(cluster, tasksSg, executionRole, taskRole, props, `rediss://${inngestRedis.attrPrimaryEndPointAddress}:${inngestRedis.attrPrimaryEndPointPort}`)
 
     const alb = new elbv2.ApplicationLoadBalancer(this, "Alb", {
       loadBalancerName: "collabute-prod",
@@ -235,6 +258,64 @@ export class ProdStack extends Stack {
     new CfnOutput(this, "FilesBucket", { value: files.bucket.bucketName })
   }
 
+  private inngestService(
+    cluster: ecs.Cluster,
+    tasksSg: ec2.ISecurityGroup,
+    executionRole: iam.IRole,
+    taskRole: iam.IRole,
+    props: ProdStackProps,
+    redisUri: string,
+  ): void {
+    const taskDef = new ecs.FargateTaskDefinition(this, "Task-inngest", {
+      family: "collabute-prod-inngest",
+      cpu: INNGEST.cpu,
+      memoryLimitMiB: INNGEST.memoryMiB,
+      runtimePlatform: { cpuArchitecture: ecs.CpuArchitecture.ARM64, operatingSystemFamily: ecs.OperatingSystemFamily.LINUX },
+      executionRole,
+      taskRole,
+    })
+    const logGroup = new logs.LogGroup(this, "Logs-inngest", {
+      logGroupName: "/collabute/prod/inngest",
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: RemovalPolicy.RETAIN,
+    })
+    const sdkUrls = Object.entries(INNGEST_SERVE_PATHS).flatMap(([id, path]) => ["--sdk-url", `${internalUrl("prod", id)}${path}`])
+    taskDef.addContainer("app", {
+      image: ecs.ContainerImage.fromRegistry(INNGEST.image),
+      command: ["inngest", "start", ...sdkUrls],
+      environment: {
+        INNGEST_HOST: "0.0.0.0",
+        INNGEST_PORT: String(INNGEST.port),
+        INNGEST_REDIS_URI: redisUri,
+        INNGEST_POLL_INTERVAL: String(INNGEST.pollIntervalSeconds),
+      },
+      portMappings: [{ containerPort: INNGEST.port }],
+      logging: ecs.LogDrivers.awsLogs({ logGroup, streamPrefix: INNGEST.id }),
+      stopTimeout: Duration.seconds(30),
+    })
+    const secrets = Object.entries(props.inngestEnv.fromSsm).map(([name, param]) => ({
+      Name: name,
+      ValueFrom: `arn:aws:ssm:${REGION}:${ACCOUNT}:parameter${param}`,
+    }))
+    ;(taskDef.node.defaultChild as ecs.CfnTaskDefinition).addPropertyOverride("ContainerDefinitions.0.Secrets", secrets)
+
+    new ecs.FargateService(this, "Service-inngest", {
+      serviceName: INNGEST.id,
+      cluster,
+      taskDefinition: taskDef,
+      desiredCount: props.servicesEnabled ? 1 : 0,
+      securityGroups: [tasksSg],
+      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+      assignPublicIp: false,
+      // One server at a time: stop the old task before starting the new one.
+      minHealthyPercent: 0,
+      maxHealthyPercent: 100,
+      circuitBreaker: { rollback: true },
+      enableExecuteCommand: true, // dashboard via SSM port forwarding
+      cloudMapOptions: { name: INNGEST.id, dnsRecordType: servicediscovery.DnsRecordType.A, dnsTtl: Duration.seconds(10) },
+    })
+  }
+
   private taskDefinition(
     proc: ProcessDef,
     procEnv: ProcessEnv,
@@ -263,6 +344,12 @@ export class ProdStack extends Stack {
     const environment: Record<string, string> = { ...infra }
     for (const key of procEnv.empty) environment[key] = ""
     if (proc.port) environment.PORT = String(proc.port)
+    if (INNGEST_SERVE_PATHS[proc.id]) {
+      // Apps advertise their internal URL, so the PROD Inngest server calls them inside the VPC.
+      environment.INNGEST_SERVE_HOST = internalUrl("prod", proc.id)
+      environment.INNGEST_SERVE_ORIGIN = internalUrl("prod", proc.id)
+      environment.INNGEST_SERVE_PATH = INNGEST_SERVE_PATHS[proc.id]
+    }
     if (proc.id === "gateway") environment.MIGRATION_ENVIRONMENT = "PROD" // replaces RAILWAY_ENVIRONMENT_NAME
 
     taskDef.addContainer("app", {

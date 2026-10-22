@@ -19,6 +19,7 @@ const processEnv = Object.fromEntries(
 new ProdStack(app, "CollabuteProd", {
   env,
   processEnv,
+  inngestEnv: await loadProcessEnv("prod", "inngest"),
   certificateArn,
   // Flip to true (cdk.json or -c servicesEnabled=true) once PROD secrets are in SSM.
   servicesEnabled: String(app.node.tryGetContext("servicesEnabled")) === "true",
