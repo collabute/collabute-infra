@@ -22,6 +22,15 @@ Not needed on AWS: `S3_ACCESS_KEY`/`S3_SECRET_KEY` (gateway) and `S3_ARTIFACTS_A
 | `GOOGLE_WEB_CLIENT_SECRET` | prod + dev: gateway (client `...6tj7...`, also WorkOS Google sign-in) | 2026-10-22, WorkOS updated, old secret disabled |
 | `GOOGLE_CALENDAR_WEB_CLIENT_SECRET` | dev: gateway | 2026-10-22, old secret disabled |
 | `GOOGLE_GMAIL_WEB_CLIENT_SECRET` | dev: gateway | 2026-10-22, old secret disabled |
+| `DATABASE_URL`, `DATABASE_AUDIT_URL`, `MIGRATION_DATABASE_URL` | prod: per-service Neon roles (`collabute_*_runtime`, `collabute_migration_audit`) reset 2026-10-22, owner for migrations; dev: owner | 2026-10-22 |
+| `STRIPE_SECRET_KEY`, `WORKOS_API_KEY`, `WORKOS_ACTIONS_SECRET`, `GITHUB_APP_CLIENT_SECRET` | prod | 2026-10-22 |
+| `OPENAI_API_KEY` (+ gateway `OPENAI_KEY`), `OPENROUTER_API_KEY`, `DEEPGRAM_API_KEY`, `SONIOX_API_KEY`, `TAVILY_API_KEY`, `AI_GATEWAY_API_KEY` (+ `VERCEL_AI_GATEWAY_KEY`) | prod | 2026-10-22 |
+| `RECALL_API_KEY`, `RECALL_WEBHOOK_SECRET`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`, `RESEND_API_KEY`, `NOTION_CLIENT_SECRET` | prod | 2026-10-22 |
+| `LINEAR_CLIENT_SECRET` (main app) | prod: gateway, cron, task-management | 2026-10-22 |
+| `POSTHOG_LIFECYCLE_WEBHOOK_SECRET` | prod: gateway (set the same value on the PostHog destination header) | 2026-10-22 |
+| `INTERNAL_SERVICE_KEY`, `WORKOS_COOKIE_PASSWORD`, `EMAIL_PREFERENCE_TOKEN_SECRET` | prod + dev, generated (separate values per env) | 2026-10-22 |
+
+Not needed: `JWT_SECRET` and `POSTGRES_PASSWORD` are not read by any service.
 
 `communication/GOOGLE_CLIENT_SECRET` is a placeholder (`not-required-for-this-service`), stored as plain config.
 
