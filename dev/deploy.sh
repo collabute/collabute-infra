@@ -33,7 +33,7 @@ PY
 [ ${#rows[@]} -gt 0 ] || { echo "no processes for image '$target'" >&2; exit 1; }
 
 compose="docker compose -f compose.yml -f compose.env.yml"
-$compose up -d redis caddy
+$compose up -d redis caddy inngest
 
 missing=0
 for row in "${rows[@]}"; do

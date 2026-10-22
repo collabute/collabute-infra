@@ -26,9 +26,9 @@ Set in code, never in SSM (see `infraEnv()` in `lib/config.ts`): `REDIS_URL`, `P
 - **Add or remove a key** (PROD): `npx cdk deploy CollabuteProd`. The stack wires whatever exists under the prefix at deploy time. DEV picks up new keys on the next `collabute-deploy`.
 - **Set a secret**: `pbpaste | scripts/ssm-secret.sh <env> <KEY> [processes]`. Without a process list it uses the row in [`docs/SECRETS-TODO.md`](docs/SECRETS-TODO.md); `--generate` makes a random 32-byte hex value, `--file` reads a file (PEM keys). The value is never printed.
 
-## Inngest (PROD self-hosted)
+## Inngest (self-hosted)
 
-PROD runs its own Inngest server (`inngest/inngest`, version pinned in `INNGEST` in `lib/config.ts`) as the `inngest` ECS service. It uses a dedicated Valkey (`collabute-prod-inngest`) and the `inngest` database and role in the PROD Neon project. DEV still uses Inngest Cloud.
+PROD runs its own Inngest server (`inngest/inngest`, version pinned in `INNGEST` in `lib/config.ts`) as the `inngest` ECS service. It uses a dedicated Valkey (`collabute-prod-inngest`) and the `inngest` database and role in the PROD Neon project. DEV runs the same image as the `inngest` compose service, with SQLite and Valkey db 1, reaching the apps at `http://<process>:<port>`; its keys are under `/collabute/dev/inngest/` and each app's prefix.
 
 - Apps reach it at `http://inngest.prod.collabute.internal:8288` (`INNGEST_BASE_URL`, `INNGEST_DEV=0`, set in code). Each HTTP service advertises its internal URL (`INNGEST_SERVE_HOST`/`INNGEST_SERVE_PATH`), and the server re-syncs every serve endpoint in `INNGEST_SERVE_PATHS` every 60 seconds, so redeploys are picked up without a manual sync.
 - Keys: `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` are generated hex values in SSM under `/collabute/prod/inngest/` and each app's prefix. Rotate by writing new values to all of them (`scripts/ssm-secret.sh prod INNGEST_SIGNING_KEY inngest,gateway,cron,meeting-service,meeting-cron,task-management,communication --generate`), then force a new deployment of every service.

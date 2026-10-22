@@ -5,10 +5,13 @@ import { fileURLToPath } from "node:url"
 import {
   ACCOUNT,
   IMAGES,
-  INFRA_OWNED_KEYS,
+  INNGEST,
+  INNGEST_SERVE_PATHS,
   PROCESSES,
   REGION,
   infraEnv,
+  infraOwnedKeys,
+  internalUrl,
   publicHostname,
   type ProcessDef,
 } from "./config.ts"
@@ -35,14 +38,24 @@ export function buildDevBundle(): string {
         region: REGION,
         registry: REGISTRY,
         infraEnv: infraEnv("dev", DEV_REDIS_URL),
-        infraOwnedKeys: [...INFRA_OWNED_KEYS],
+        infraOwnedKeys: [...infraOwnedKeys("dev")],
         processes: PROCESSES.map((p) => ({
           id: p.id,
           image: p.image,
           imageRef: `${REGISTRY}/${IMAGES[p.image].ecr}:dev`,
           port: p.port ?? null,
           scheduled: !!p.schedule,
+          env: inngestServeEnv(p.id),
         })),
+        // The Inngest server: keys from /collabute/dev/inngest/, plus these.
+        inngest: {
+          env: {
+            INNGEST_HOST: "0.0.0.0",
+            INNGEST_PORT: String(INNGEST.port),
+            INNGEST_REDIS_URI: `${DEV_REDIS_URL}/1`,
+            INNGEST_POLL_INTERVAL: String(INNGEST.pollIntervalSeconds),
+          },
+        },
       },
       null,
       2,
@@ -53,6 +66,13 @@ export function buildDevBundle(): string {
     writeFileSync(join(dir, "systemd", `collabute-${p.id}.timer`), cronTimer(p))
   }
   return dir
+}
+
+/** Apps advertise their compose-network URL, so the DEV Inngest server can call them. */
+function inngestServeEnv(id: string): Record<string, string> {
+  const path = INNGEST_SERVE_PATHS[id]
+  if (!path) return {}
+  return { INNGEST_SERVE_HOST: internalUrl("dev", id), INNGEST_SERVE_ORIGIN: internalUrl("dev", id), INNGEST_SERVE_PATH: path }
 }
 
 function composeFile(): string {
@@ -75,7 +95,13 @@ function composeFile(): string {
     if (p.schedule) lines.push('    restart: "no"', "    profiles: [cron]")
     lines.push("    depends_on: [redis]")
   }
+  const sdkUrls = Object.entries(INNGEST_SERVE_PATHS).flatMap(([id, path]) => ["--sdk-url", `${internalUrl("dev", id)}${path}`])
   lines.push(
+    `  ${INNGEST.id}:`,
+    "    <<: *app",
+    `    image: ${INNGEST.image}`,
+    `    command: ${JSON.stringify(["inngest", "start", ...sdkUrls])}`,
+    "    depends_on: [redis]",
     "  redis:",
     "    <<: *app",
     "    image: valkey/valkey:8-alpine",

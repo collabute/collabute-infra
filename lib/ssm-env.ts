@@ -1,7 +1,6 @@
 import { GetParametersByPathCommand, SSMClient, type Parameter } from "@aws-sdk/client-ssm"
 import { REGION, infraOwnedKeys, ssmPrefix, type EnvName } from "./config.ts"
 
-// Must match scripts/seed-ssm-from-railway.ts.
 export const EMPTY_SENTINEL = "__EMPTY__"
 
 export type ProcessEnv = {

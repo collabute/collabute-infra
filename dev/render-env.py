@@ -2,7 +2,8 @@
 """Render compose.env.yml from SSM /collabute/dev/<process>/ on the DEV host.
 
 Each process gets its SSM parameters plus the infra-owned values from
-infra.json (service URLs, REDIS_URL, PORT). The output is JSON, which compose
+infra.json (service URLs, REDIS_URL, PORT, Inngest wiring). The Inngest server
+gets /collabute/dev/inngest/ plus its static settings. The output is JSON, which compose
 reads as YAML; `$` is doubled so compose doesn't interpolate secret values.
 """
 import json
@@ -34,9 +35,15 @@ for proc in infra["processes"]:
             continue
         env[key] = "" if p["Type"] == "String" and p["Value"] == EMPTY_SENTINEL else p["Value"]
     env.update(infra["infraEnv"])
+    env.update(proc.get("env", {}))
     if proc["port"]:
         env["PORT"] = str(proc["port"])
     services[proc["id"]] = {"environment": {k: v.replace("$", "$$") for k, v in env.items()}}
+
+# The Inngest server: its keys from SSM plus the static settings in infra.json.
+inngest_env = {p["Name"].rsplit("/", 1)[1]: p["Value"] for p in params("/collabute/dev/inngest/")}
+inngest_env.update(infra["inngest"]["env"])
+services["inngest"] = {"environment": {k: v.replace("$", "$$") for k, v in inngest_env.items()}}
 
 target = os.path.join(here, "compose.env.yml")
 fd = os.open(target + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
