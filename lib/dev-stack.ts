@@ -7,6 +7,7 @@ import type { Construct } from "constructs"
 import { ACCOUNT, IMAGES, REGION } from "./config.ts"
 import { buildDevBundle } from "./dev-bundle.ts"
 import { FilesBucket } from "./files-bucket.ts"
+import { sesSendStatement } from "./ses.ts"
 import { DEV_INSTANCE_PARAM } from "./shared-stack.ts"
 
 const MEMGRAPH_SG = "sg-08a9aded18942cc48"
@@ -54,6 +55,7 @@ export class DevStack extends Stack {
         conditions: { StringEquals: { "kms:ViaService": `ssm.${REGION}.amazonaws.com` } },
       }),
     )
+    role.addToPolicy(sesSendStatement())
     bundle.grantRead(role)
     const files = new FilesBucket(this, "Files", "dev", [role])
 
@@ -83,7 +85,9 @@ export class DevStack extends Stack {
       vpc,
       vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
       instanceType: ec2.InstanceType.of(ec2.InstanceClass.T4G, ec2.InstanceSize.MEDIUM),
-      machineImage: ec2.MachineImage.latestAmazonLinux2023({ cpuType: ec2.AmazonLinuxCpuType.ARM_64 }),
+      // Pinned: "latest AL2023" resolves at every synth, so a new AMI release would
+      // replace the DEV host on any unrelated deploy. Bump this on purpose.
+      machineImage: ec2.MachineImage.genericLinux({ [REGION]: "ami-0373a05f3fe4e2663" }),
       securityGroup: sg,
       role,
       userData,

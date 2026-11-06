@@ -24,6 +24,7 @@ import {
 } from "./config.ts"
 import { PROD_CLUSTER } from "./shared-stack.ts"
 import { FilesBucket } from "./files-bucket.ts"
+import { sesSendStatement } from "./ses.ts"
 import type { ProcessEnv } from "./ssm-env.ts"
 
 /** Security group of the Memgraph EC2 hosts (collabute-gateway/infra/aws/memgraph). */
@@ -125,6 +126,7 @@ export class ProdStack extends Stack {
       roleName: "collabute-prod-ecs-task",
       assumedBy: new iam.ServicePrincipal("ecs-tasks.amazonaws.com"),
     })
+    taskRole.addToPolicy(sesSendStatement())
 
     const files = new FilesBucket(this, "Files", "prod", [taskRole])
 
