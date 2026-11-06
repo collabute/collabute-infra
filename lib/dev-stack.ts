@@ -7,6 +7,7 @@ import type { Construct } from "constructs"
 import { ACCOUNT, IMAGES, REGION } from "./config.ts"
 import { buildDevBundle } from "./dev-bundle.ts"
 import { FilesBucket } from "./files-bucket.ts"
+import { sesSendStatement } from "./ses.ts"
 import { DEV_INSTANCE_PARAM } from "./shared-stack.ts"
 
 const MEMGRAPH_SG = "sg-08a9aded18942cc48"
@@ -54,6 +55,7 @@ export class DevStack extends Stack {
         conditions: { StringEquals: { "kms:ViaService": `ssm.${REGION}.amazonaws.com` } },
       }),
     )
+    role.addToPolicy(sesSendStatement())
     bundle.grantRead(role)
     const files = new FilesBucket(this, "Files", "dev", [role])
 
