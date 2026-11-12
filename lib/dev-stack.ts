@@ -10,7 +10,6 @@ import { FilesBucket } from "./files-bucket.ts"
 import { sesSendStatement } from "./ses.ts"
 import { DEV_INSTANCE_PARAM } from "./shared-stack.ts"
 
-const MEMGRAPH_SG = "sg-08a9aded18942cc48"
 const BUNDLE_PARAM = "/collabute/dev/_host/bundle"
 
 /**
@@ -101,15 +100,6 @@ export class DevStack extends Stack {
 
     const eip = new ec2.CfnEIP(this, "Eip", { instanceId: host.instanceId, tags: [{ key: "Name", value: "collabute-dev" }] })
     new ssm.StringParameter(this, "InstanceIdParam", { parameterName: DEV_INSTANCE_PARAM, stringValue: host.instanceId })
-
-    new ec2.CfnSecurityGroupIngress(this, "MemgraphFromDev", {
-      groupId: MEMGRAPH_SG,
-      ipProtocol: "tcp",
-      fromPort: 7687,
-      toPort: 7687,
-      cidrIp: `${eip.attrPublicIp}/32`,
-      description: "collabute dev host",
-    })
 
     new CfnOutput(this, "PublicIp", { value: eip.attrPublicIp })
     new CfnOutput(this, "InstanceId", { value: host.instanceId })

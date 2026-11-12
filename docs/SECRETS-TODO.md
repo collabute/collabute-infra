@@ -15,7 +15,6 @@ Not needed on AWS: `S3_ACCESS_KEY`/`S3_SECRET_KEY` (gateway) and `S3_ARTIFACTS_A
 
 | Key | Where | Rotated on |
 |---|---|---|
-| `GRAPH_DB_PASSWORD` | prod + dev: gateway, cron | 2026-10-22 (new Memgraph user `gateway_20261022`) |
 | `GITHUB_APP_WEBHOOK_SECRET` | prod + dev: gateway | 2026-10-22 |
 | `GITHUB_APP_PRIVATE_KEY` | prod + dev: gateway | 2026-10-22 (delete the old key in GitHub) |
 | `GOOGLE_CLIENT_SECRET` | prod: gateway, cron (client `23692612431-g3ks...`); dev: gateway, cron (client `...vvo5...`) | 2026-10-22, old secrets disabled |
@@ -68,7 +67,6 @@ Not needed: `GOOGLE_TOKEN_ENCRYPTION_KEY`, `JWT_SECRET` and `POSTGRES_PASSWORD` 
 | `GOOGLE_CLIENT_SECRET` | gateway, cron **/** communication | separate values |
 | `GOOGLE_TOKEN_ENCRYPTION_KEY` | meeting-service, meeting-cron, task-management, communication |  |
 | `GOOGLE_WEB_CLIENT_SECRET` | gateway |  |
-| `GRAPH_DB_PASSWORD` | gateway, cron |  |
 | `INNGEST_EVENT_KEY` | gateway, cron, meeting-service, meeting-cron, task-management, communication |  |
 | `INNGEST_SIGNING_KEY` | gateway, cron, meeting-service, meeting-cron, task-management, communication |  |
 | `INTERNAL_SERVICE_KEY` | gateway, cron, meeting-service, meeting-cron, task-management, communication, imessage-worker |  |
@@ -137,7 +135,6 @@ Kept as empty strings, nothing to set unless you start using them:
 | `GOOGLE_GMAIL_WEB_CLIENT_SECRET` | gateway |  |
 | `GOOGLE_TOKEN_ENCRYPTION_KEY` | meeting-service, meeting-cron, task-management, communication | same as PROD |
 | `GOOGLE_WEB_CLIENT_SECRET` | gateway | same as PROD |
-| `GRAPH_DB_PASSWORD` | gateway, cron |  |
 | `INNGEST_EVENT_KEY` | gateway, cron, meeting-service, meeting-cron, task-management, communication |  |
 | `INNGEST_SIGNING_KEY` | gateway, cron, meeting-service, meeting-cron, task-management, communication |  |
 | `INTERNAL_SERVICE_KEY` | gateway, cron, meeting-service, meeting-cron, task-management, communication, imessage-worker |  |

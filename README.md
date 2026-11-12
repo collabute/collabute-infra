@@ -8,7 +8,7 @@ AWS infrastructure for the Collabute backends (account `529710251156`, `us-east-
 | `CollabuteProd` | Fully managed PROD: VPC with one NAT gateway (fixed egress IP), ECS Fargate (arm64) services behind an HTTPS ALB, private service discovery (`*.prod.collabute.internal`), Valkey (ElastiCache, TLS), crons on EventBridge Scheduler, logs in CloudWatch (`/collabute/prod/<process>`). |
 | `CollabuteDev` | DEV on one `t4g.medium`: Docker Compose, Caddy (Let's Encrypt), Valkey container, systemd timers for the crons. Access via SSM Session Manager, no SSH. |
 
-> **Pending decommission:** `task-management`, `communication` and the Memgraph hosts are being retired after the Flow migration reaches PROD. Don't remove them early. Follow [`docs/DECOMMISSION-flow-migration.md`](docs/DECOMMISSION-flow-migration.md).
+> **Pending decommission:** `task-management` and `communication` are being retired after the Flow migration reaches PROD. Don't remove them early. Follow [`docs/DECOMMISSION-flow-migration.md`](docs/DECOMMISSION-flow-migration.md).
 
 Every process, its image, command, port, health check, hostname and size lives in [`lib/config.ts`](lib/config.ts). The DEV compose file, Caddyfile and timers, and the deploy workflows in the service repos are generated from it.
 
