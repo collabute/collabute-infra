@@ -27,9 +27,6 @@ import { FilesBucket } from "./files-bucket.ts"
 import { sesSendStatement } from "./ses.ts"
 import type { ProcessEnv } from "./ssm-env.ts"
 
-/** Security group of the Memgraph EC2 hosts (collabute-gateway/infra/aws/memgraph). */
-const MEMGRAPH_SG = "sg-08a9aded18942cc48"
-
 export type ProdStackProps = StackProps & {
   processEnv: Record<string, ProcessEnv>
   /** SSM-backed env of the self-hosted Inngest server (/collabute/prod/inngest/). */
@@ -45,7 +42,7 @@ export class ProdStack extends Stack {
     super(scope, id, props)
 
     // Network: one NAT gateway with our own Elastic IP, so every task leaves
-    // through a single fixed address (Memgraph and Neon can allowlist it).
+    // through a single fixed address (Neon can allowlist it).
     const natEip = new ec2.CfnEIP(this, "NatEip", { tags: [{ key: "Name", value: "collabute-prod-nat" }] })
     const vpc = new ec2.Vpc(this, "Vpc", {
       vpcName: "collabute-prod",
@@ -65,15 +62,6 @@ export class ProdStack extends Stack {
     tasksSg.addIngressRule(tasksSg, ec2.Port.allTcp(), "service to service")
     const redisSg = new ec2.SecurityGroup(this, "RedisSg", { vpc, description: "collabute prod Valkey" })
     redisSg.addIngressRule(tasksSg, ec2.Port.tcp(6379), "ECS tasks")
-
-    new ec2.CfnSecurityGroupIngress(this, "MemgraphFromNat", {
-      groupId: MEMGRAPH_SG,
-      ipProtocol: "tcp",
-      fromPort: 7687,
-      toPort: 7687,
-      cidrIp: `${natEip.attrPublicIp}/32`,
-      description: "collabute prod ECS (NAT)",
-    })
 
     // Valkey (Redis-compatible), TLS in transit, reachable only from tasks.
     const redisSubnets = new elasticache.CfnSubnetGroup(this, "RedisSubnets", {
