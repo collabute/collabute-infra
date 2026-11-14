@@ -21,7 +21,9 @@ import {
   PROD_NAMESPACE,
   REGION,
   infraEnv,
+  prodTaskFamily,
   publicHostname,
+  type ImageId,
   type ProcessDef,
 } from "./config.ts"
 import { PROD_CLUSTER } from "./shared-stack.ts"
@@ -34,6 +36,8 @@ export type ProdStackProps = StackProps & {
   processEnv: Record<string, ProcessEnv>
   /** SSM-backed env of the self-hosted Inngest server (/collabute/prod/inngest/). */
   inngestEnv: ProcessEnv
+  /** Digest of each image's `prod` tag; task definitions pin it. */
+  imageDigests: Record<ImageId, string>
   /** ACM certificate covering every public PROD hostname. */
   certificateArn: string
   /** false: create everything with 0 tasks and disabled schedules (secrets not in SSM yet). */
@@ -210,16 +214,18 @@ export class ProdStack extends Stack {
     let priority = 10
 
     for (const proc of PROCESSES) {
-      const taskDef = this.taskDefinition(proc, props.processEnv[proc.id], env, executionRole, taskRole)
+      const taskDef = this.taskDefinition(proc, props.processEnv[proc.id], env, props.imageDigests[proc.image], executionRole, taskRole)
 
       if (proc.schedule) {
+        // No revision: each run uses the latest one, including revisions the deploy workflow registers.
+        const familyArn = `arn:aws:ecs:${REGION}:${ACCOUNT}:task-definition/${taskDef.family}`
         schedulerRole.addToPolicy(
           new iam.PolicyStatement({
             actions: ["ecs:RunTask"],
-            resources: [`arn:aws:ecs:${REGION}:${ACCOUNT}:task-definition/${taskDef.family}:*`],
+            resources: [familyArn, `${familyArn}:*`],
           }),
         )
-        new scheduler.CfnSchedule(this, `Schedule-${proc.id}`, {
+        const schedule = new scheduler.CfnSchedule(this, `Schedule-${proc.id}`, {
           name: `collabute-prod-${proc.id}`,
           scheduleExpression: `cron(${proc.schedule})`,
           scheduleExpressionTimezone: "UTC",
@@ -231,7 +237,7 @@ export class ProdStack extends Stack {
             // Jobs send emails/briefings; a blind retry could send twice.
             retryPolicy: { maximumRetryAttempts: 0 },
             ecsParameters: {
-              taskDefinitionArn: taskDef.taskDefinitionArn,
+              taskDefinitionArn: familyArn,
               launchType: "FARGATE",
               platformVersion: "LATEST",
               taskCount: 1,
@@ -245,6 +251,7 @@ export class ProdStack extends Stack {
             },
           },
         })
+        schedule.node.addDependency(taskDef)
         continue
       }
 
@@ -363,11 +370,12 @@ export class ProdStack extends Stack {
     proc: ProcessDef,
     procEnv: ProcessEnv,
     infra: Record<string, string>,
+    imageDigest: string,
     executionRole: iam.IRole,
     taskRole: iam.IRole,
   ): ecs.FargateTaskDefinition {
     const taskDef = new ecs.FargateTaskDefinition(this, `Task-${proc.id}`, {
-      family: `collabute-prod-${proc.id}`,
+      family: prodTaskFamily(proc.id),
       cpu: proc.prod.cpu,
       memoryLimitMiB: proc.prod.memoryMiB,
       runtimePlatform: {
@@ -396,7 +404,7 @@ export class ProdStack extends Stack {
     if (proc.id === "gateway") environment.MIGRATION_ENVIRONMENT = "PROD" // check-migrations requires the audit DB URL in PROD
 
     taskDef.addContainer("app", {
-      image: ecs.ContainerImage.fromEcrRepository(repo, "prod"),
+      image: ecs.ContainerImage.fromEcrRepository(repo, imageDigest),
       command: proc.command,
       environment,
       portMappings: proc.port ? [{ containerPort: proc.port }] : [],

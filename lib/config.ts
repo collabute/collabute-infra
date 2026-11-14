@@ -16,6 +16,14 @@ export const IMAGES = {
 
 export type ImageId = keyof typeof IMAGES
 
+/** Moving ECR tag of the image PROD runs. Task definitions pin its digest (see image-digests.ts). */
+export const PROD_IMAGE_TAG = "prod"
+
+/** ECS task definition family of a PROD process. */
+export function prodTaskFamily(processId: string): string {
+  return `collabute-prod-${processId}`
+}
+
 type Sizing = { cpu: number; memoryMiB: number }
 
 export type ProcessDef = {
