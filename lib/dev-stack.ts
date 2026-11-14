@@ -1,10 +1,14 @@
-import { CfnOutput, Stack, Tags, type StackProps } from "aws-cdk-lib"
+import { CfnOutput, Duration, Stack, Tags, type StackProps } from "aws-cdk-lib"
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch"
+import * as cloudwatchActions from "aws-cdk-lib/aws-cloudwatch-actions"
 import * as ec2 from "aws-cdk-lib/aws-ec2"
 import * as iam from "aws-cdk-lib/aws-iam"
+import * as s3 from "aws-cdk-lib/aws-s3"
 import * as s3assets from "aws-cdk-lib/aws-s3-assets"
+import * as sns from "aws-cdk-lib/aws-sns"
 import * as ssm from "aws-cdk-lib/aws-ssm"
 import type { Construct } from "constructs"
-import { ACCOUNT, IMAGES, REGION } from "./config.ts"
+import { ACCOUNT, ALERTS_TOPIC, IMAGES, LOG_BUCKET, REGION } from "./config.ts"
 import { buildDevBundle } from "./dev-bundle.ts"
 import { FilesBucket } from "./files-bucket.ts"
 import { sesSendStatement } from "./ses.ts"
@@ -22,6 +26,13 @@ export class DevStack extends Stack {
     super(scope, id, props)
 
     const vpc = ec2.Vpc.fromLookup(this, "DefaultVpc", { isDefault: true })
+    // Log bucket and alerts topic are created by CollabuteProd.
+    const logBucket = s3.Bucket.fromBucketName(this, "LogBucket", LOG_BUCKET)
+    const alerts = sns.Topic.fromTopicArn(this, "Alerts", `arn:aws:sns:${REGION}:${ACCOUNT}:${ALERTS_TOPIC}`)
+    vpc.addFlowLog("FlowLogs", {
+      destination: ec2.FlowLogDestination.toS3(logBucket, "vpc-flow-logs/"),
+      trafficType: ec2.FlowLogTrafficType.ALL,
+    })
     const sg = new ec2.SecurityGroup(this, "HostSg", { vpc, description: "collabute dev host", allowAllIpv6Outbound: true })
     sg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(80), "HTTP (ACME + redirect)")
     sg.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), "HTTPS")
@@ -56,7 +67,7 @@ export class DevStack extends Stack {
     )
     role.addToPolicy(sesSendStatement())
     bundle.grantRead(role)
-    const files = new FilesBucket(this, "Files", "dev", [role])
+    const files = new FilesBucket(this, "Files", "dev", [role], logBucket)
 
     const userData = ec2.UserData.forLinux()
     userData.addCommands(
@@ -97,6 +108,21 @@ export class DevStack extends Stack {
       ],
     })
     Tags.of(host).add("collabute-role", "dev-host") // deploy roles may only Run Command on this tag
+    const cpu = new cloudwatch.Alarm(this, "HostCpuAlarm", {
+      alarmName: "collabute-dev-host-cpu",
+      alarmDescription: "DEV host: average CPU above 80% for 15 minutes",
+      metric: new cloudwatch.Metric({
+        namespace: "AWS/EC2",
+        metricName: "CPUUtilization",
+        dimensionsMap: { InstanceId: host.instanceId },
+        period: Duration.minutes(5),
+      }),
+      threshold: 80,
+      evaluationPeriods: 3,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    })
+    cpu.addAlarmAction(new cloudwatchActions.SnsAction(alerts))
+    cpu.addOkAction(new cloudwatchActions.SnsAction(alerts))
 
     const eip = new ec2.CfnEIP(this, "Eip", { instanceId: host.instanceId, tags: [{ key: "Name", value: "collabute-dev" }] })
     new ssm.StringParameter(this, "InstanceIdParam", { parameterName: DEV_INSTANCE_PARAM, stringValue: host.instanceId })

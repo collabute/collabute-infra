@@ -7,6 +7,7 @@ AWS infrastructure for the Collabute backends (account `529710251156`, `us-east-
 | `CollabuteShared` | ECR repositories (`collabute/{gateway,meeting-service,task-management-service,communication-service}`) and the GitHub Actions deploy roles (`collabute-deploy-<image>`, OIDC, one per service repo). |
 | `CollabuteProd` | Fully managed PROD: VPC with one NAT gateway (fixed egress IP), ECS Fargate (arm64) services behind an HTTPS ALB, private service discovery (`*.prod.collabute.internal`), Valkey (ElastiCache, TLS), crons on EventBridge Scheduler, logs in CloudWatch (`/collabute/prod/<process>`). |
 | `CollabuteDev` | DEV on one `t4g.medium`: Docker Compose, Caddy (Let's Encrypt), Valkey container, systemd timers for the crons. Access via SSM Session Manager, no SSH. |
+| `CollabuteReplica` | us-west-2 replicas of the PROD and DEV files buckets. Deployed automatically before `CollabuteProd` and `CollabuteDev`; needs no CDK bootstrap in us-west-2. |
 
 > **Pending decommission:** `task-management` and `communication` are being retired after the Flow migration reaches PROD. Don't remove them early. Follow [`docs/DECOMMISSION-flow-migration.md`](docs/DECOMMISSION-flow-migration.md).
 
@@ -76,3 +77,11 @@ npx cdk deploy CollabuteProd     # or CollabuteDev / CollabuteShared
 | communication | `comms-api.collabute.ai` | `comms-api-dev.collabute.ai` |
 
 DNS is on Vercel (`vercel dns ... collabute.ai`). The apex CAA record allows `amazon.com` so ACM can issue.
+
+## Security baseline (SOC 2)
+
+`CollabuteProd` also owns the account-wide controls Vanta checks ([`lib/security-baseline.ts`](lib/security-baseline.ts)): GuardDuty (us-east-1) with medium+ findings sent to the `collabute-prod-alerts` SNS topic, a multi-region CloudTrail (`collabute`) encrypted with the `collabute/cloudtrail` KMS key, the IAM account password policy, and the `collabute-logs-<account>` bucket that receives S3 server access logs and VPC flow logs from both envs. Audit logs are kept 400 days and the `/collabute/prod/*` log groups 365 days. Both files buckets are versioned and replicate (including deletes) to `<bucket>-usw2` in `CollabuteReplica`.
+
+CloudWatch alarms (ALB 5xx, latency, unhealthy targets per service, ECS CPU per service, DEV host CPU) and GuardDuty findings email `ALERT_EMAIL` in `lib/config.ts`. After the first deploy, confirm the SNS subscription from that inbox, or nothing is delivered.
+
+`CollabuteDev` writes to the log bucket and alerts topic that `CollabuteProd` creates, so deploy `CollabuteProd` first.

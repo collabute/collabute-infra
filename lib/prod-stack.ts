@@ -1,4 +1,6 @@
 import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib"
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch"
+import * as cloudwatchActions from "aws-cdk-lib/aws-cloudwatch-actions"
 import * as ec2 from "aws-cdk-lib/aws-ec2"
 import * as ecr from "aws-cdk-lib/aws-ecr"
 import * as ecs from "aws-cdk-lib/aws-ecs"
@@ -24,6 +26,7 @@ import {
 } from "./config.ts"
 import { PROD_CLUSTER } from "./shared-stack.ts"
 import { FilesBucket } from "./files-bucket.ts"
+import { SecurityBaseline } from "./security-baseline.ts"
 import { sesSendStatement } from "./ses.ts"
 import type { ProcessEnv } from "./ssm-env.ts"
 
@@ -55,6 +58,28 @@ export class ProdStack extends Stack {
         { name: "private", subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS, cidrMask: 22 },
       ],
     })
+
+    const baseline = new SecurityBaseline(this, "Security")
+    vpc.addFlowLog("FlowLogs", {
+      destination: ec2.FlowLogDestination.toS3(baseline.logBucket, "vpc-flow-logs/"),
+      trafficType: ec2.FlowLogTrafficType.ALL,
+    })
+    const alarm = (id: string, metric: cloudwatch.IMetric, props: Omit<cloudwatch.CreateAlarmOptions, "metric">) => {
+      const a = new cloudwatch.Alarm(this, `Alarm-${id}`, {
+        alarmName: `collabute-prod-${id}`,
+        metric,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+        ...props,
+      })
+      a.addAlarmAction(new cloudwatchActions.SnsAction(baseline.alerts))
+      a.addOkAction(new cloudwatchActions.SnsAction(baseline.alerts))
+    }
+    const cpuAlarm = (service: ecs.FargateService, id: string) =>
+      alarm(`${id}-cpu`, service.metricCpuUtilization({ period: Duration.minutes(5) }), {
+        alarmDescription: `${id}: average CPU above 80% for 15 minutes`,
+        threshold: 80,
+        evaluationPeriods: 3,
+      })
 
     const albSg = new ec2.SecurityGroup(this, "AlbSg", { vpc, description: "collabute prod ALB" })
     const tasksSg = new ec2.SecurityGroup(this, "TasksSg", { vpc, description: "collabute prod ECS tasks" })
@@ -116,7 +141,7 @@ export class ProdStack extends Stack {
     })
     taskRole.addToPolicy(sesSendStatement())
 
-    const files = new FilesBucket(this, "Files", "prod", [taskRole])
+    const files = new FilesBucket(this, "Files", "prod", [taskRole], baseline.logBucket)
 
     // Self-hosted Inngest. Its queue gets its own Valkey so a backlog can't
     // evict app cache keys or locks.
@@ -134,7 +159,10 @@ export class ProdStack extends Stack {
       securityGroupIds: [redisSg.securityGroupId],
     })
     inngestRedis.addResourceDependency(redisSubnets)
-    this.inngestService(cluster, tasksSg, executionRole, taskRole, props, `rediss://${inngestRedis.attrPrimaryEndPointAddress}:${inngestRedis.attrPrimaryEndPointPort}`)
+    cpuAlarm(
+      this.inngestService(cluster, tasksSg, executionRole, taskRole, props, `rediss://${inngestRedis.attrPrimaryEndPointAddress}:${inngestRedis.attrPrimaryEndPointPort}`),
+      INNGEST.id,
+    )
 
     const alb = new elbv2.ApplicationLoadBalancer(this, "Alb", {
       loadBalancerName: "collabute-prod",
@@ -151,8 +179,24 @@ export class ProdStack extends Stack {
     const https = alb.addListener("Https", {
       port: 443,
       certificates: [elbv2.ListenerCertificate.fromArn(props.certificateArn)],
-      sslPolicy: elbv2.SslPolicy.RECOMMENDED_TLS,
+      sslPolicy: elbv2.SslPolicy.FIPS_TLS13_12,
       defaultAction: elbv2.ListenerAction.fixedResponse(404, { contentType: "text/plain", messageBody: "not found" }),
+    })
+    alarm("alb-5xx", alb.metrics.httpCodeElb(elbv2.HttpCodeElb.ELB_5XX_COUNT, { period: Duration.minutes(5) }), {
+      alarmDescription: "ALB returned 10+ 5xx responses of its own in 5 minutes",
+      threshold: 10,
+      evaluationPeriods: 1,
+    })
+    alarm("alb-target-5xx", alb.metrics.httpCodeTarget(elbv2.HttpCodeTarget.TARGET_5XX_COUNT, { period: Duration.minutes(5) }), {
+      alarmDescription: "Services returned 25+ 5xx responses through the ALB in 5 minutes",
+      threshold: 25,
+      evaluationPeriods: 1,
+    })
+    // TargetResponseTime is time to first byte, so long-lived SSE streams don't inflate it.
+    alarm("alb-latency", alb.metrics.targetResponseTime({ period: Duration.minutes(5), statistic: "p95" }), {
+      alarmDescription: "ALB p95 target response time above 3s for 15 minutes",
+      threshold: 3,
+      evaluationPeriods: 3,
     })
 
     const schedulerRole = new iam.Role(this, "SchedulerRole", {
@@ -224,9 +268,10 @@ export class ProdStack extends Stack {
           ? { name: proc.id, dnsRecordType: servicediscovery.DnsRecordType.A, dnsTtl: Duration.seconds(10) }
           : undefined,
       })
+      cpuAlarm(service, proc.id)
 
       if (proc.port && proc.publicHost) {
-        https.addTargets(`Target-${proc.id}`, {
+        const targetGroup = https.addTargets(`Target-${proc.id}`, {
           targetGroupName: `collabute-prod-${proc.id}`.slice(0, 32),
           priority: priority++,
           conditions: [elbv2.ListenerCondition.hostHeaders([publicHostname("prod", proc.publicHost)])],
@@ -241,6 +286,11 @@ export class ProdStack extends Stack {
             healthyThresholdCount: 2,
             unhealthyThresholdCount: 3,
           },
+        })
+        alarm(`${proc.id}-unhealthy-hosts`, targetGroup.metrics.unhealthyHostCount({ period: Duration.minutes(1), statistic: "Maximum" }), {
+          alarmDescription: `${proc.id}: unhealthy ALB targets for 5 minutes`,
+          threshold: 1,
+          evaluationPeriods: 5,
         })
       }
     }
@@ -258,7 +308,7 @@ export class ProdStack extends Stack {
     taskRole: iam.IRole,
     props: ProdStackProps,
     redisUri: string,
-  ): void {
+  ): ecs.FargateService {
     const taskDef = new ecs.FargateTaskDefinition(this, "Task-inngest", {
       family: "collabute-prod-inngest",
       cpu: INNGEST.cpu,
@@ -269,7 +319,7 @@ export class ProdStack extends Stack {
     })
     const logGroup = new logs.LogGroup(this, "Logs-inngest", {
       logGroupName: "/collabute/prod/inngest",
-      retention: logs.RetentionDays.ONE_MONTH,
+      retention: logs.RetentionDays.ONE_YEAR,
       removalPolicy: RemovalPolicy.RETAIN,
     })
     const sdkUrls = Object.entries(INNGEST_SERVE_PATHS).flatMap(([id, path]) => ["--sdk-url", `${internalUrl("prod", id)}${path}`])
@@ -292,7 +342,7 @@ export class ProdStack extends Stack {
     }))
     ;(taskDef.node.defaultChild as ecs.CfnTaskDefinition).addPropertyOverride("ContainerDefinitions.0.Secrets", secrets)
 
-    new ecs.FargateService(this, "Service-inngest", {
+    return new ecs.FargateService(this, "Service-inngest", {
       serviceName: INNGEST.id,
       cluster,
       taskDefinition: taskDef,
@@ -329,7 +379,7 @@ export class ProdStack extends Stack {
     })
     const logGroup = new logs.LogGroup(this, `Logs-${proc.id}`, {
       logGroupName: `/collabute/prod/${proc.id}`,
-      retention: logs.RetentionDays.ONE_MONTH,
+      retention: logs.RetentionDays.ONE_YEAR,
       removalPolicy: RemovalPolicy.RETAIN,
     })
     const repo = ecr.Repository.fromRepositoryName(this, `Image-${proc.id}`, IMAGES[proc.image].ecr)
