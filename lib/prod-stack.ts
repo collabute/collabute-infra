@@ -64,24 +64,6 @@ export class ProdStack extends Stack {
       destination: ec2.FlowLogDestination.toS3(baseline.logBucket, "vpc-flow-logs/"),
       trafficType: ec2.FlowLogTrafficType.ALL,
     })
-    // Log delivery would add these itself, but the next stack update would overwrite them.
-    const logDelivery = new iam.ServicePrincipal("delivery.logs.amazonaws.com")
-    baseline.logBucket.addToResourcePolicy(
-      new iam.PolicyStatement({
-        principals: [logDelivery],
-        actions: ["s3:PutObject"],
-        resources: [baseline.logBucket.arnForObjects(`vpc-flow-logs/AWSLogs/${ACCOUNT}/*`)],
-        conditions: { StringEquals: { "aws:SourceAccount": ACCOUNT, "s3:x-amz-acl": "bucket-owner-full-control" } },
-      }),
-    )
-    baseline.logBucket.addToResourcePolicy(
-      new iam.PolicyStatement({
-        principals: [logDelivery],
-        actions: ["s3:GetBucketAcl", "s3:ListBucket"],
-        resources: [baseline.logBucket.bucketArn],
-        conditions: { StringEquals: { "aws:SourceAccount": ACCOUNT } },
-      }),
-    )
     const alarm = (id: string, metric: cloudwatch.IMetric, props: Omit<cloudwatch.CreateAlarmOptions, "metric">) => {
       const a = new cloudwatch.Alarm(this, `Alarm-${id}`, {
         alarmName: `collabute-prod-${id}`,

@@ -10,7 +10,7 @@ import * as sns from "aws-cdk-lib/aws-sns"
 import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions"
 import * as cr from "aws-cdk-lib/custom-resources"
 import { Construct } from "constructs"
-import { ACCOUNT, ALERT_EMAIL } from "./config.ts"
+import { ACCOUNT, ALERT_EMAIL, ALERTS_TOPIC, LOG_BUCKET } from "./config.ts"
 
 /** Audit logs (S3 access logs, VPC flow logs, CloudTrail) are kept a little over a year. */
 const AUDIT_LOG_DAYS = 400
@@ -23,17 +23,17 @@ const AUDIT_LOG_DAYS = 400
 export class SecurityBaseline extends Construct {
   /** Alarms and GuardDuty findings, emailed to ALERT_EMAIL (confirm the subscription once). */
   readonly alerts: sns.Topic
-  /** Target for S3 server access logs and VPC flow logs. */
+  /** Target for S3 server access logs and VPC flow logs, of both envs. */
   readonly logBucket: s3.Bucket
 
   constructor(scope: Construct, id: string) {
     super(scope, id)
 
-    this.alerts = new sns.Topic(this, "Alerts", { topicName: "collabute-prod-alerts", displayName: "Collabute PROD alerts" })
+    this.alerts = new sns.Topic(this, "Alerts", { topicName: ALERTS_TOPIC, displayName: "Collabute alerts" })
     this.alerts.addSubscription(new subscriptions.EmailSubscription(ALERT_EMAIL))
 
     this.logBucket = new s3.Bucket(this, "LogBucket", {
-      bucketName: `collabute-prod-logs-${ACCOUNT}`,
+      bucketName: LOG_BUCKET,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED, // S3 server access logging can't write to SSE-KMS buckets
       enforceSSL: true,
@@ -41,6 +41,33 @@ export class SecurityBaseline extends Construct {
       lifecycleRules: [{ expiration: Duration.days(AUDIT_LOG_DAYS), abortIncompleteMultipartUploadAfter: Duration.days(7) }],
       removalPolicy: RemovalPolicy.RETAIN,
     })
+    // CDK grants log delivery to buckets and VPCs in this stack; DEV's (CollabuteDev) need these.
+    this.logBucket.addToResourcePolicy(
+      new iam.PolicyStatement({
+        principals: [new iam.ServicePrincipal("logging.s3.amazonaws.com")],
+        actions: ["s3:PutObject"],
+        resources: [this.logBucket.arnForObjects("s3-access/*")],
+        conditions: { StringEquals: { "aws:SourceAccount": ACCOUNT } },
+      }),
+    )
+    // VPC flow log delivery would add these itself, but the next stack update would overwrite them.
+    const logDelivery = new iam.ServicePrincipal("delivery.logs.amazonaws.com")
+    this.logBucket.addToResourcePolicy(
+      new iam.PolicyStatement({
+        principals: [logDelivery],
+        actions: ["s3:PutObject"],
+        resources: [this.logBucket.arnForObjects(`vpc-flow-logs/AWSLogs/${ACCOUNT}/*`)],
+        conditions: { StringEquals: { "aws:SourceAccount": ACCOUNT, "s3:x-amz-acl": "bucket-owner-full-control" } },
+      }),
+    )
+    this.logBucket.addToResourcePolicy(
+      new iam.PolicyStatement({
+        principals: [logDelivery],
+        actions: ["s3:GetBucketAcl", "s3:ListBucket"],
+        resources: [this.logBucket.bucketArn],
+        conditions: { StringEquals: { "aws:SourceAccount": ACCOUNT } },
+      }),
+    )
 
     new guardduty.CfnDetector(this, "GuardDuty", { enable: true, findingPublishingFrequency: "FIFTEEN_MINUTES" })
     new events.Rule(this, "GuardDutyFindings", {

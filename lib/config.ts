@@ -112,8 +112,19 @@ export const FILES_BUCKET: Record<EnvName, string> = {
 
 export const DOMAIN = "collabute.ai"
 
-/** Receives PROD CloudWatch alarms and GuardDuty findings. */
+/** Receives CloudWatch alarms and GuardDuty findings. */
 export const ALERT_EMAIL = "behrooz@collabute.com"
+/** SNS topic that emails ALERT_EMAIL. CollabuteProd creates it; DEV alarms use it too. */
+export const ALERTS_TOPIC = "collabute-prod-alerts"
+/** Account-wide log bucket for S3 access logs and VPC flow logs of both envs. CollabuteProd creates it. */
+export const LOG_BUCKET = `collabute-logs-${ACCOUNT}`
+
+/** Region of the files bucket replicas (CollabuteReplica). */
+export const REPLICA_REGION = "us-west-2"
+
+export function replicaBucketName(env: EnvName): string {
+  return `${FILES_BUCKET[env]}-usw2`
+}
 
 export function publicHostname(env: EnvName, host: string): string {
   return env === "prod" ? `${host}.${DOMAIN}` : `${host}-dev.${DOMAIN}`
