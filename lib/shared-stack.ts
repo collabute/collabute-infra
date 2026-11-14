@@ -55,6 +55,17 @@ export class SharedStack extends Stack {
           resources: [`arn:aws:ecs:${REGION}:${ACCOUNT}:service/${PROD_CLUSTER}/*`],
         }),
       )
+      // The PROD deploy registers task definition revisions pinned to the image digest it built.
+      role.addToPolicy(
+        new iam.PolicyStatement({ actions: ["ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"], resources: ["*"] }),
+      )
+      role.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ["iam:PassRole"],
+          resources: [`arn:aws:iam::${ACCOUNT}:role/collabute-prod-ecs-*`],
+          conditions: { StringEquals: { "iam:PassedToService": "ecs-tasks.amazonaws.com" } },
+        }),
+      )
       role.addToPolicy(
         new iam.PolicyStatement({
           actions: ["ssm:GetParameter"],

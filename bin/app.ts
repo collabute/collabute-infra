@@ -1,6 +1,7 @@
 import { App } from "aws-cdk-lib"
 import { ACCOUNT, PROCESSES, REGION, REPLICA_REGION } from "../lib/config.ts"
 import { DevStack } from "../lib/dev-stack.ts"
+import { loadProdDigests } from "../lib/image-digests.ts"
 import { ProdStack } from "../lib/prod-stack.ts"
 import { ReplicaStack } from "../lib/replica-stack.ts"
 import { SharedStack } from "../lib/shared-stack.ts"
@@ -23,6 +24,7 @@ const prod = new ProdStack(app, "CollabuteProd", {
   env,
   processEnv,
   inngestEnv: await loadProcessEnv("prod", "inngest"),
+  imageDigests: await loadProdDigests(),
   certificateArn,
   // Flip to true (cdk.json or -c servicesEnabled=true) once PROD secrets are in SSM.
   servicesEnabled: String(app.node.tryGetContext("servicesEnabled")) === "true",
