@@ -42,6 +42,7 @@ export class FilesBucket extends Construct {
           id: "ToReplica",
           destination: s3.Bucket.fromBucketAttributes(this, "Replica", { bucketName: replicaBucketName(env), region: REPLICA_REGION }),
           deleteMarkerReplication: true,
+          priority: 1, // required by S3 once the rule has a filter (CDK always renders one)
         },
       ],
       cors: [{ allowedMethods: [s3.HttpMethods.GET, s3.HttpMethods.HEAD], allowedOrigins: ["*"], maxAge: 3600 }],
