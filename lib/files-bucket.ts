@@ -13,7 +13,7 @@ import { FILES_BUCKET, type EnvName } from "./config.ts"
 export class FilesBucket extends Construct {
   readonly bucket: s3.Bucket
 
-  constructor(scope: Construct, id: string, env: EnvName, readers: iam.IGrantable[]) {
+  constructor(scope: Construct, id: string, env: EnvName, readers: iam.IGrantable[], accessLogs?: s3.IBucket) {
     super(scope, id)
     this.bucket = new s3.Bucket(this, "Bucket", {
       bucketName: FILES_BUCKET[env],
@@ -22,6 +22,8 @@ export class FilesBucket extends Construct {
       enforceSSL: true,
       objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
       versioned: env === "prod",
+      serverAccessLogsBucket: accessLogs,
+      serverAccessLogsPrefix: accessLogs ? `s3-access/${FILES_BUCKET[env]}/` : undefined,
       lifecycleRules: [
         ...(env === "prod"
           ? [{ noncurrentVersionExpiration: Duration.days(30), abortIncompleteMultipartUploadAfter: Duration.days(7) }]

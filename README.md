@@ -76,3 +76,9 @@ npx cdk deploy CollabuteProd     # or CollabuteDev / CollabuteShared
 | communication | `comms-api.collabute.ai` | `comms-api-dev.collabute.ai` |
 
 DNS is on Vercel (`vercel dns ... collabute.ai`). The apex CAA record allows `amazon.com` so ACM can issue.
+
+## Security baseline (SOC 2)
+
+`CollabuteProd` also owns the account-wide controls Vanta checks ([`lib/security-baseline.ts`](lib/security-baseline.ts)): GuardDuty (us-east-1) with medium+ findings sent to the `collabute-prod-alerts` SNS topic, a multi-region CloudTrail (`collabute`) encrypted with the `collabute/cloudtrail` KMS key, the IAM account password policy, and the `collabute-prod-logs-<account>` bucket that receives S3 server access logs and VPC flow logs. Audit logs are kept 400 days and the `/collabute/prod/*` log groups 365 days.
+
+CloudWatch alarms (ALB 5xx, latency, unhealthy targets per service, ECS CPU per service) and GuardDuty findings email `ALERT_EMAIL` in `lib/config.ts`. After the first deploy, confirm the SNS subscription from that inbox, or nothing is delivered.

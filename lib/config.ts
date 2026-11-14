@@ -112,6 +112,9 @@ export const FILES_BUCKET: Record<EnvName, string> = {
 
 export const DOMAIN = "collabute.ai"
 
+/** Receives PROD CloudWatch alarms and GuardDuty findings. */
+export const ALERT_EMAIL = "behrooz@collabute.com"
+
 export function publicHostname(env: EnvName, host: string): string {
   return env === "prod" ? `${host}.${DOMAIN}` : `${host}-dev.${DOMAIN}`
 }
