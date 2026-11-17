@@ -20,6 +20,7 @@ import {
   PROCESSES,
   PROD_NAMESPACE,
   REGION,
+  imageEnv,
   infraEnv,
   prodTaskFamily,
   publicHostname,
@@ -30,6 +31,7 @@ import { PROD_CLUSTER } from "./shared-stack.ts"
 import { FilesBucket } from "./files-bucket.ts"
 import { SecurityBaseline } from "./security-baseline.ts"
 import { sesSendStatement } from "./ses.ts"
+import { SesEvents } from "./ses-events.ts"
 import type { ProcessEnv } from "./ssm-env.ts"
 
 export type ProdStackProps = StackProps & {
@@ -144,6 +146,7 @@ export class ProdStack extends Stack {
       assumedBy: new iam.ServicePrincipal("ecs-tasks.amazonaws.com"),
     })
     taskRole.addToPolicy(sesSendStatement())
+    new SesEvents(this, "SesEvents", "prod")
 
     const files = new FilesBucket(this, "Files", "prod", [taskRole], baseline.logBucket)
 
@@ -392,7 +395,7 @@ export class ProdStack extends Stack {
     })
     const repo = ecr.Repository.fromRepositoryName(this, `Image-${proc.id}`, IMAGES[proc.image].ecr)
 
-    const environment: Record<string, string> = { ...infra }
+    const environment: Record<string, string> = { ...infra, ...imageEnv("prod", proc.image) }
     for (const key of procEnv.empty) environment[key] = ""
     if (proc.port) environment.PORT = String(proc.port)
     if (INNGEST_SERVE_PATHS[proc.id]) {

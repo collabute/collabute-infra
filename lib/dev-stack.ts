@@ -12,6 +12,7 @@ import { ACCOUNT, ALERTS_TOPIC, IMAGES, LOG_BUCKET, REGION } from "./config.ts"
 import { buildDevBundle } from "./dev-bundle.ts"
 import { FilesBucket } from "./files-bucket.ts"
 import { sesSendStatement } from "./ses.ts"
+import { SesEvents } from "./ses-events.ts"
 import { DEV_INSTANCE_PARAM } from "./shared-stack.ts"
 
 const BUNDLE_PARAM = "/collabute/dev/_host/bundle"
@@ -66,6 +67,7 @@ export class DevStack extends Stack {
       }),
     )
     role.addToPolicy(sesSendStatement())
+    new SesEvents(this, "SesEvents", "dev")
     bundle.grantRead(role)
     const files = new FilesBucket(this, "Files", "dev", [role], logBucket)
 

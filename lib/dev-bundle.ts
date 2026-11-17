@@ -9,6 +9,7 @@ import {
   INNGEST_SERVE_PATHS,
   PROCESSES,
   REGION,
+  imageEnv,
   infraEnv,
   infraOwnedKeys,
   internalUrl,
@@ -45,7 +46,7 @@ export function buildDevBundle(): string {
           imageRef: `${REGISTRY}/${IMAGES[p.image].ecr}:dev`,
           port: p.port ?? null,
           scheduled: !!p.schedule,
-          env: inngestServeEnv(p.id),
+          env: { ...imageEnv("dev", p.image), ...inngestServeEnv(p.id) },
         })),
         // The Inngest server: keys from /collabute/dev/inngest/, plus these.
         inngest: {
