@@ -71,6 +71,19 @@ npx cdk deploy CollabuteProd     # or CollabuteDev / CollabuteShared
 - `prodCertificateArn`: ACM certificate for `api`, `meeting-api`, `tasks-api`, `comms-api`.collabute.ai.
 - `servicesEnabled`: `false` keeps every PROD service at 0 tasks and the cron schedules disabled. Set `true` once PROD secrets are in SSM.
 
+## Email events (SES)
+
+Each env has an SES configuration set (`collabute-<env>`) and an SNS topic (`collabute-<env>-ses-events`), defined in [`lib/ses-events.ts`](lib/ses-events.ts). The gateway sends every email with the configuration set, which turns on open and click tracking and publishes send, delivery, delivery delay, bounce, complaint, reject, open, click and rendering failure events to the topic. The topic has an HTTPS subscription to `https://<api host>/api/webhooks/ses`; the gateway verifies each SNS signature, accepts only its own topic and confirms the subscription itself.
+
+`SES_CONFIGURATION_SET` and `SES_EVENTS_TOPIC_ARN` are set in code for the gateway image (`imageEnv()` in `lib/config.ts`), not in SSM.
+
+If the subscription shows `PendingConfirmation` (the gateway wasn't serving the webhook when it was created), ask SNS to send the confirmation again:
+
+```bash
+aws sns subscribe --topic-arn arn:aws:sns:us-east-1:529710251156:collabute-<env>-ses-events \
+  --protocol https --notification-endpoint https://<api host>/api/webhooks/ses
+```
+
 ## Hostnames
 
 | | PROD (ALB) | DEV (Caddy on the host) |

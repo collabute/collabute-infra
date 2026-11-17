@@ -166,7 +166,29 @@ export function infraEnv(env: EnvName, redisUrl: string): Record<string, string>
   }
 }
 
-/** Keys never read from SSM: provided by infraEnv()/PORT, or legacy Redis settings. */
+/** SES configuration set the gateway sends with (open/click tracking, event publishing). */
+export function sesConfigurationSetName(env: EnvName): string {
+  return `collabute-${env}`
+}
+
+/** SNS topic SES publishes sending events to; it delivers them to the gateway's webhook. */
+export function sesEventsTopicName(env: EnvName): string {
+  return `collabute-${env}-ses-events`
+}
+
+/**
+ * Env vars owned by the infrastructure for processes built from one image,
+ * set in code like infraEnv(). The gateway image sends email and receives SES events.
+ */
+export function imageEnv(env: EnvName, image: ImageId): Record<string, string> {
+  if (image !== "gateway") return {}
+  return {
+    SES_CONFIGURATION_SET: sesConfigurationSetName(env),
+    SES_EVENTS_TOPIC_ARN: `arn:aws:sns:${REGION}:${ACCOUNT}:${sesEventsTopicName(env)}`,
+  }
+}
+
+/** Keys never read from SSM: provided by infraEnv()/imageEnv()/PORT, or legacy Redis settings. */
 export const INFRA_OWNED_KEYS = new Set([
   "PORT",
   "REDIS_URL",
@@ -182,6 +204,8 @@ export const INFRA_OWNED_KEYS = new Set([
   "TASK_SERVICE_URL",
   "TASKS_SERVICE_URL",
   "COMMUNICATION_SERVICE_URL",
+  "SES_CONFIGURATION_SET",
+  "SES_EVENTS_TOPIC_ARN",
 ])
 
 /** INFRA_OWNED_KEYS plus the Inngest wiring, which points at our own Inngest server in both envs. */
