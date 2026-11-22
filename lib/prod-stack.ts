@@ -30,7 +30,7 @@ import {
 import { PROD_CLUSTER } from "./shared-stack.ts"
 import { FilesBucket } from "./files-bucket.ts"
 import { SecurityBaseline } from "./security-baseline.ts"
-import { sesSendStatement } from "./ses.ts"
+import { emailAssetsUploadStatement, sesAccountReadStatement, sesSendStatement } from "./ses.ts"
 import { SesEvents } from "./ses-events.ts"
 import type { ProcessEnv } from "./ssm-env.ts"
 
@@ -146,6 +146,8 @@ export class ProdStack extends Stack {
       assumedBy: new iam.ServicePrincipal("ecs-tasks.amazonaws.com"),
     })
     taskRole.addToPolicy(sesSendStatement())
+    taskRole.addToPolicy(sesAccountReadStatement())
+    taskRole.addToPolicy(emailAssetsUploadStatement())
     new SesEvents(this, "SesEvents", "prod")
 
     const files = new FilesBucket(this, "Files", "prod", [taskRole], baseline.logBucket)

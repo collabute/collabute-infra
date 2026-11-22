@@ -11,7 +11,7 @@ import type { Construct } from "constructs"
 import { ACCOUNT, ALERTS_TOPIC, IMAGES, LOG_BUCKET, REGION } from "./config.ts"
 import { buildDevBundle } from "./dev-bundle.ts"
 import { FilesBucket } from "./files-bucket.ts"
-import { sesSendStatement } from "./ses.ts"
+import { emailAssetsUploadStatement, sesAccountReadStatement, sesSendStatement } from "./ses.ts"
 import { SesEvents } from "./ses-events.ts"
 import { DEV_INSTANCE_PARAM } from "./shared-stack.ts"
 
@@ -67,6 +67,8 @@ export class DevStack extends Stack {
       }),
     )
     role.addToPolicy(sesSendStatement())
+    role.addToPolicy(sesAccountReadStatement())
+    role.addToPolicy(emailAssetsUploadStatement())
     new SesEvents(this, "SesEvents", "dev")
     bundle.grantRead(role)
     const files = new FilesBucket(this, "Files", "dev", [role], logBucket)
