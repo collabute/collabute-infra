@@ -41,7 +41,8 @@ export class SecurityBaseline extends Construct {
       lifecycleRules: [{ expiration: Duration.days(AUDIT_LOG_DAYS), abortIncompleteMultipartUploadAfter: Duration.days(7) }],
       removalPolicy: RemovalPolicy.RETAIN,
     })
-    // CDK grants log delivery to buckets and VPCs in this stack; DEV's (CollabuteDev) need these.
+    // CDK grants log delivery to buckets and VPCs in this stack itself; these also cover
+    // buckets and VPCs elsewhere in the account (DEV used them until it was removed).
     this.logBucket.addToResourcePolicy(
       new iam.PolicyStatement({
         principals: [new iam.ServicePrincipal("logging.s3.amazonaws.com")],

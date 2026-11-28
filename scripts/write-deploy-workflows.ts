@@ -3,15 +3,15 @@
 //
 //   npx tsx scripts/write-deploy-workflows.ts <out-dir>
 //
-// Push to develop -> build linux/arm64, tag :dev, redeploy on the DEV host.
-// Push to the PROD branch -> tag :prod, register a task definition revision
-// pinned to the new digest for every PROD process built from the image, and
-// roll the long-running ones onto it. Scheduled jobs run the latest revision.
+// Push to the PROD branch -> build linux/arm64, tag :prod, register a task
+// definition revision pinned to the new digest for every PROD process built
+// from the image, and roll the long-running ones onto it. Scheduled jobs run
+// the latest revision. Merges to develop deploy nothing (there is no DEV).
 
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { ACCOUNT, IMAGES, PROCESSES, PROD_IMAGE_TAG, REGION, prodTaskFamily, type ImageId } from "../lib/config.ts"
-import { DEV_INSTANCE_PARAM, PROD_CLUSTER } from "../lib/shared-stack.ts"
+import { PROD_CLUSTER } from "../lib/shared-stack.ts"
 
 const outDir = process.argv[2]
 if (!outDir) throw new Error("usage: write-deploy-workflows.ts <out-dir>")
@@ -24,7 +24,7 @@ name: Deploy to AWS
 
 on:
   push:
-    branches: [develop, ${image.prodBranch}]
+    branches: [${image.prodBranch}]
   workflow_dispatch:
 
 permissions:
@@ -38,7 +38,6 @@ concurrency:
 env:
   AWS_REGION: ${REGION}
   ECR_REPOSITORY: ${image.ecr}
-  IMAGE_ID: ${imageId}
   ECS_CLUSTER: ${PROD_CLUSTER}
   ECS_SERVICES: ${services.join(" ")}
   ECS_FAMILIES: ${processes.map((p) => prodTaskFamily(p.id)).join(" ")}
@@ -46,15 +45,12 @@ env:
 
 jobs:
   deploy:
+    # The deploy role only trusts the PROD branch, so a manual run elsewhere would fail anyway.
+    if: github.ref_name == '${image.prodBranch}'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
-      - name: Target environment
-        id: target
-        run: |
-          if [ "\${GITHUB_REF_NAME}" = "develop" ]; then echo "env=dev" >> "$GITHUB_OUTPUT"; else echo "env=${PROD_IMAGE_TAG}" >> "$GITHUB_OUTPUT"; fi
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -76,12 +72,11 @@ jobs:
           provenance: false
           tags: |
             \${{ steps.ecr.outputs.registry }}/\${{ env.ECR_REPOSITORY }}:sha-\${{ github.sha }}
-            \${{ steps.ecr.outputs.registry }}/\${{ env.ECR_REPOSITORY }}:\${{ steps.target.outputs.env }}
-          cache-from: type=gha,scope=\${{ steps.target.outputs.env }}
-          cache-to: type=gha,mode=max,scope=\${{ steps.target.outputs.env }}
+            \${{ steps.ecr.outputs.registry }}/\${{ env.ECR_REPOSITORY }}:${PROD_IMAGE_TAG}
+          cache-from: type=gha,scope=${PROD_IMAGE_TAG}
+          cache-to: type=gha,mode=max,scope=${PROD_IMAGE_TAG}
 
       - name: Roll PROD (ECS)
-        if: steps.target.outputs.env == '${PROD_IMAGE_TAG}'
         env:
           IMAGE: \${{ steps.ecr.outputs.registry }}/\${{ env.ECR_REPOSITORY }}@\${{ steps.build.outputs.digest }}
         run: |
@@ -100,22 +95,6 @@ jobs:
             aws ecs update-service --cluster "$ECS_CLUSTER" --service "$s" --task-definition "${prodTaskFamily("$s")}" >/dev/null
           done
           aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services $ECS_SERVICES
-
-      - name: Roll DEV (compose host)
-        if: steps.target.outputs.env == 'dev'
-        run: |
-          id=$(aws ssm get-parameter --name ${DEV_INSTANCE_PARAM} --query Parameter.Value --output text)
-          cmd=$(aws ssm send-command --instance-ids "$id" --document-name AWS-RunShellScript \\
-            --comment "deploy $IMAGE_ID \${GITHUB_SHA::7}" \\
-            --parameters "commands=[\\"collabute-deploy $IMAGE_ID\\"]" \\
-            --query Command.CommandId --output text)
-          for _ in $(seq 1 120); do
-            status=$(aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query Status --output text 2>/dev/null || echo Pending)
-            case "$status" in Pending|InProgress|Delayed) sleep 5 ;; *) break ;; esac
-          done
-          aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" \\
-            --query '[StandardOutputContent,StandardErrorContent]' --output text
-          [ "$status" = "Success" ]
 `
   const dir = join(outDir, image.repo.split("/")[1])
   mkdirSync(dir, { recursive: true })

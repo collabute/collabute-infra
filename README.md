@@ -6,32 +6,33 @@ AWS infrastructure for the Collabute backends (account `529710251156`, `us-east-
 |---|---|
 | `CollabuteShared` | ECR repositories (`collabute/{gateway,meeting-service,task-management-service,communication-service}`) and the GitHub Actions deploy roles (`collabute-deploy-<image>`, OIDC, one per service repo). |
 | `CollabuteProd` | Fully managed PROD: VPC with one NAT gateway (fixed egress IP), ECS Fargate (arm64) services behind an HTTPS ALB, private service discovery (`*.prod.collabute.internal`), Valkey (ElastiCache, TLS), crons on EventBridge Scheduler, logs in CloudWatch (`/collabute/prod/<process>`). |
-| `CollabuteDev` | DEV on one `t4g.medium`: Docker Compose, Caddy (Let's Encrypt), Valkey container, systemd timers for the crons. Access via SSM Session Manager, no SSH. |
-| `CollabuteReplica` | us-west-2 replicas of the PROD and DEV files buckets. Deployed automatically before `CollabuteProd` and `CollabuteDev`; needs no CDK bootstrap in us-west-2. |
+| `CollabuteReplica` | us-west-2 replica of the PROD files bucket. Deployed automatically before `CollabuteProd`; needs no CDK bootstrap in us-west-2. |
+
+There is no DEV environment. It was removed in 2026-11: merges to `develop` deploy nothing, and only the PROD branch deploys.
 
 > **Pending decommission:** `task-management` and `communication` are being retired after the Flow migration reaches PROD. Don't remove them early. Follow [`docs/DECOMMISSION-flow-migration.md`](docs/DECOMMISSION-flow-migration.md).
 
-Every process, its image, command, port, health check, hostname and size lives in [`lib/config.ts`](lib/config.ts). The DEV compose file, Caddyfile and timers, and the deploy workflows in the service repos are generated from it.
+Every process, its image, command, port, health check, hostname and size lives in [`lib/config.ts`](lib/config.ts). The deploy workflows in the service repos are generated from it.
 
 ## Environment variables
 
 All env vars live in SSM Parameter Store, one parameter per key per process:
 
 ```
-/collabute/<prod|dev>/<process>/<KEY>
+/collabute/prod/<process>/<KEY>
 ```
 
 `<process>` is one of `gateway`, `cron`, `meeting-service`, `meeting-cron`, `task-management`, `communication`, `imessage-worker`. Config values are `String`, secrets are `SecureString`. A `String` set to `__EMPTY__` becomes an empty env var.
 
 Set in code, never in SSM (see `infraEnv()` in `lib/config.ts`): `REDIS_URL`, `PORT`, and the service-to-service URLs (`API_GATEWAY_URL`, `MEETING_SERVICE_URL`, `TASK_SERVICE_URL`, `COMMUNICATION_SERVICE_URL`, and the plural variants).
 
-- **Change a value**: update the parameter, then redeploy the process (PROD: `aws ecs update-service --cluster collabute-prod --service <id> --force-new-deployment`; DEV: `collabute-deploy all` on the host). Crons read the new value on their next run.
-- **Add or remove a key** (PROD): `npx cdk deploy CollabuteProd`. The stack wires whatever exists under the prefix at deploy time. DEV picks up new keys on the next `collabute-deploy`.
-- **Set a secret**: `pbpaste | scripts/ssm-secret.sh <env> <KEY> [processes]`. Without a process list it uses the row in [`docs/SECRETS-TODO.md`](docs/SECRETS-TODO.md); `--generate` makes a random 32-byte hex value, `--file` reads a file (PEM keys). The value is never printed.
+- **Change a value**: update the parameter, then redeploy the process (`aws ecs update-service --cluster collabute-prod --service <id> --force-new-deployment`). Crons read the new value on their next run.
+- **Add or remove a key**: `npx cdk deploy CollabuteProd`. The stack wires whatever exists under the prefix at deploy time.
+- **Set a secret**: `pbpaste | scripts/ssm-secret.sh prod <KEY> [processes]`. Without a process list it uses the row in [`docs/SECRETS-TODO.md`](docs/SECRETS-TODO.md); `--generate` makes a random 32-byte hex value, `--file` reads a file (PEM keys). The value is never printed.
 
 ## Inngest (self-hosted)
 
-PROD runs its own Inngest server (`inngest/inngest`, version pinned in `INNGEST` in `lib/config.ts`) as the `inngest` ECS service. It uses a dedicated Valkey (`collabute-prod-inngest`) and the `inngest` database and role in the PROD Neon project. DEV runs the same image as the `inngest` compose service, with SQLite and Valkey db 1, reaching the apps at `http://<process>:<port>`; its keys are under `/collabute/dev/inngest/` and each app's prefix.
+PROD runs its own Inngest server (`inngest/inngest`, version pinned in `INNGEST` in `lib/config.ts`) as the `inngest` ECS service. It uses a dedicated Valkey (`collabute-prod-inngest`) and the `inngest` database and role in the PROD Neon project.
 
 - Apps reach it at `http://inngest.prod.collabute.internal:8288` (`INNGEST_BASE_URL`, `INNGEST_DEV=0`, set in code). Each HTTP service advertises its internal URL (`INNGEST_SERVE_HOST`/`INNGEST_SERVE_PATH`), and the server re-syncs every serve endpoint in `INNGEST_SERVE_PATHS` every 60 seconds, so redeploys are picked up without a manual sync.
 - Keys: `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` are generated hex values in SSM under `/collabute/prod/inngest/` and each app's prefix. Rotate by writing new values to all of them (`scripts/ssm-secret.sh prod INNGEST_SIGNING_KEY inngest,gateway,cron,meeting-service,meeting-cron,task-management,communication --generate`), then force a new deployment of every service.
@@ -50,8 +51,8 @@ PROD runs its own Inngest server (`inngest/inngest`, version pinned in `INNGEST`
 
 Each service repo has `.github/workflows/deploy-aws.yml` (generated by `scripts/write-deploy-workflows.ts`):
 
-- push to `develop` builds `linux/arm64`, tags `:dev` and runs `collabute-deploy <image>` on the DEV host;
-- push to the PROD branch (`main` for gateway and task-management, `master` for meeting and communication) tags `:prod`, registers a new revision of every PROD task definition built from the image with the image pinned by digest (`<repo>@sha256:…`), and rolls the services onto it. Crons run the latest revision of their family.
+- push to the PROD branch (`main` for gateway and task-management, `master` for meeting and communication) builds `linux/arm64`, tags `:prod`, registers a new revision of every PROD task definition built from the image with the image pinned by digest (`<repo>@sha256:…`), and rolls the services onto it. Crons run the latest revision of their family;
+- merges to `develop` deploy nothing. Changes reach PROD through the release PR (`develop` → the PROD branch). The deploy roles only trust the PROD branch.
 
 PROD task definitions never use a moving tag: `cdk synth` resolves `:prod` to its digest (`lib/image-digests.ts`), so a `cdk deploy` keeps whatever the last service deploy shipped. Don't run `cdk deploy CollabuteProd` while a service deploy is in progress, or it may pin the previous digest.
 
@@ -64,7 +65,7 @@ After changing `scripts/write-deploy-workflows.ts`, regenerate the workflows (`n
 ```bash
 pnpm install
 npx cdk diff
-npx cdk deploy CollabuteProd     # or CollabuteDev / CollabuteShared
+npx cdk deploy CollabuteProd     # or CollabuteShared
 ```
 
 `cdk.json` context:
@@ -73,32 +74,30 @@ npx cdk deploy CollabuteProd     # or CollabuteDev / CollabuteShared
 
 ## Email events (SES)
 
-Each env has an SES configuration set (`collabute-<env>`) and an SNS topic (`collabute-<env>-ses-events`), defined in [`lib/ses-events.ts`](lib/ses-events.ts). The gateway sends every email with the configuration set, which turns on open and click tracking and publishes send, delivery, delivery delay, bounce, complaint, reject, open, click and rendering failure events to the topic. The topic has an HTTPS subscription to `https://<api host>/api/webhooks/ses`; the gateway verifies each SNS signature, accepts only its own topic and confirms the subscription itself.
+PROD has an SES configuration set (`collabute-prod`) and an SNS topic (`collabute-prod-ses-events`), defined in [`lib/ses-events.ts`](lib/ses-events.ts). The gateway sends every email with the configuration set, which turns on open and click tracking and publishes send, delivery, delivery delay, bounce, complaint, reject, open, click and rendering failure events to the topic. The topic has an HTTPS subscription to `https://<api host>/api/webhooks/ses`; the gateway verifies each SNS signature, accepts only its own topic and confirms the subscription itself.
 
 `SES_CONFIGURATION_SET` and `SES_EVENTS_TOPIC_ARN` are set in code for the gateway image (`imageEnv()` in `lib/config.ts`), not in SSM.
 
 If the subscription shows `PendingConfirmation` (the gateway wasn't serving the webhook when it was created), ask SNS to send the confirmation again:
 
 ```bash
-aws sns subscribe --topic-arn arn:aws:sns:us-east-1:529710251156:collabute-<env>-ses-events \
+aws sns subscribe --topic-arn arn:aws:sns:us-east-1:529710251156:collabute-prod-ses-events \
   --protocol https --notification-endpoint https://<api host>/api/webhooks/ses
 ```
 
 ## Hostnames
 
-| | PROD (ALB) | DEV (Caddy on the host) |
-|---|---|---|
-| gateway | `api.collabute.ai` | `api-dev.collabute.ai` |
-| meeting-service | `meeting-api.collabute.ai` | `meeting-api-dev.collabute.ai` |
-| task-management | `tasks-api.collabute.ai` | `tasks-api-dev.collabute.ai` |
-| communication | `comms-api.collabute.ai` | `comms-api-dev.collabute.ai` |
+| | PROD (ALB) |
+|---|---|
+| gateway | `api.collabute.ai` |
+| meeting-service | `meeting-api.collabute.ai` |
+| task-management | `tasks-api.collabute.ai` |
+| communication | `comms-api.collabute.ai` |
 
 DNS is on Vercel (`vercel dns ... collabute.ai`). The apex CAA record allows `amazon.com` so ACM can issue.
 
 ## Security baseline (SOC 2)
 
-`CollabuteProd` also owns the account-wide controls Vanta checks ([`lib/security-baseline.ts`](lib/security-baseline.ts)): GuardDuty (us-east-1) with medium+ findings sent to the `collabute-prod-alerts` SNS topic, a multi-region CloudTrail (`collabute`) encrypted with the `collabute/cloudtrail` KMS key, the IAM account password policy, and the `collabute-logs-<account>` bucket that receives S3 server access logs and VPC flow logs from both envs. Audit logs are kept 400 days and the `/collabute/prod/*` log groups 365 days. Both files buckets are versioned and replicate (including deletes) to `<bucket>-usw2` in `CollabuteReplica`.
+`CollabuteProd` also owns the account-wide controls Vanta checks ([`lib/security-baseline.ts`](lib/security-baseline.ts)): GuardDuty (us-east-1) with medium+ findings sent to the `collabute-prod-alerts` SNS topic, a multi-region CloudTrail (`collabute`) encrypted with the `collabute/cloudtrail` KMS key, the IAM account password policy, and the `collabute-logs-<account>` bucket that receives S3 server access logs and VPC flow logs. Audit logs are kept 400 days and the `/collabute/prod/*` log groups 365 days. The files bucket is versioned and replicates (including deletes) to `<bucket>-usw2` in `CollabuteReplica`.
 
-CloudWatch alarms (ALB 5xx, latency, unhealthy targets per service, ECS CPU per service, DEV host CPU) and GuardDuty findings email `ALERT_EMAIL` in `lib/config.ts`. After the first deploy, confirm the SNS subscription from that inbox, or nothing is delivered.
-
-`CollabuteDev` writes to the log bucket and alerts topic that `CollabuteProd` creates, so deploy `CollabuteProd` first.
+CloudWatch alarms (ALB 5xx, latency, unhealthy targets per service, ECS CPU per service) and GuardDuty findings email `ALERT_EMAIL` in `lib/config.ts`. After the first deploy, confirm the SNS subscription from that inbox, or nothing is delivered.

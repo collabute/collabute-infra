@@ -1,6 +1,5 @@
 import { App } from "aws-cdk-lib"
 import { ACCOUNT, PROCESSES, REGION, REPLICA_REGION } from "../lib/config.ts"
-import { DevStack } from "../lib/dev-stack.ts"
 import { loadProdDigests } from "../lib/image-digests.ts"
 import { ProdStack } from "../lib/prod-stack.ts"
 import { ReplicaStack } from "../lib/replica-stack.ts"
@@ -11,7 +10,7 @@ const app = new App()
 const env = { account: ACCOUNT, region: REGION }
 
 new SharedStack(app, "CollabuteShared", { env })
-// Replication needs the destination buckets first; deploying Prod or Dev deploys this too.
+// Replication needs the destination bucket first; deploying Prod deploys this too.
 const replica = new ReplicaStack(app, "CollabuteReplica", { env: { account: ACCOUNT, region: REPLICA_REGION } })
 
 const certificateArn = app.node.tryGetContext("prodCertificateArn")
@@ -30,8 +29,5 @@ const prod = new ProdStack(app, "CollabuteProd", {
   servicesEnabled: String(app.node.tryGetContext("servicesEnabled")) === "true",
 })
 prod.addStackDependency(replica)
-
-// DEV also uses the log bucket and alerts topic CollabuteProd creates, so deploy Prod first.
-new DevStack(app, "CollabuteDev", { env }).addStackDependency(replica)
 
 app.synth()

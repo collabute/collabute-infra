@@ -1,15 +1,14 @@
 # Secrets to set in SSM
 
-Secrets per environment and the processes that read each one. Every value below must be
+Secrets for PROD and the processes that read each one (DEV was removed in 2026-11; its `/collabute/dev/` parameters are being deleted). Every value below must be
 a **newly rotated** value. Set each one with `scripts/ssm-secret.sh` (reads the value from stdin or the
 clipboard, writes a SecureString to every listed process).
 
 Notes per key:
 - **separate values**: different processes use different values. Set each group on its own.
-- **same as PROD**: DEV used the identical value. Give DEV its own value this time.
 
 Not needed on AWS: `S3_ACCESS_KEY`/`S3_SECRET_KEY` (gateway) and `S3_ARTIFACTS_ACCESS_KEY`/`S3_ARTIFACTS_SECRET_KEY`
-(meeting-service). Storage is S3 in this account, reached with the ECS task role / DEV host role.
+(meeting-service). Storage is S3 in this account, reached with the ECS task role.
 
 ## Already rotated and stored
 
@@ -117,66 +116,3 @@ Kept as empty strings, nothing to set unless you start using them:
 - `SLACK_CLIENT_SECRET`: meeting-service, meeting-cron, task-management
 - `SLACK_SIGNING_SECRET`: meeting-service, meeting-cron, task-management
 
-## DEV
-
-| Key | Processes | Note |
-|---|---|---|
-| `AI_GATEWAY_API_KEY` | gateway, cron, meeting-service, meeting-cron, task-management, communication | same as PROD |
-| `CAPTURE_BOT_AUTHORITY_KEYS_JSON` | meeting-service, meeting-cron | same as PROD |
-| `DATABASE_URL` | gateway, cron, meeting-service, meeting-cron, task-management, communication, imessage-worker |  |
-| `DEEPGRAM_API_KEY` | meeting-service, meeting-cron, task-management, communication | same as PROD |
-| `EMAIL_PREFERENCE_TOKEN_SECRET` | gateway | same as PROD |
-| `ENCRYPTION_KEY` | gateway, cron, task-management | same as PROD |
-| `GITHUB_APP_CLIENT_SECRET` | gateway | same as PROD |
-| `GITHUB_APP_PRIVATE_KEY` | gateway | same as PROD |
-| `GITHUB_APP_WEBHOOK_SECRET` | gateway | same as PROD |
-| `GOOGLE_CALENDAR_WEB_CLIENT_SECRET` | gateway |  |
-| `GOOGLE_CLIENT_SECRET` | gateway, cron **/** communication | separate values; same as PROD |
-| `GOOGLE_GMAIL_WEB_CLIENT_SECRET` | gateway |  |
-| `GOOGLE_TOKEN_ENCRYPTION_KEY` | meeting-service, meeting-cron, task-management, communication | same as PROD |
-| `GOOGLE_WEB_CLIENT_SECRET` | gateway | same as PROD |
-| `INNGEST_EVENT_KEY` | gateway, cron, meeting-service, meeting-cron, task-management, communication |  |
-| `INNGEST_SIGNING_KEY` | gateway, cron, meeting-service, meeting-cron, task-management, communication |  |
-| `INTERNAL_SERVICE_KEY` | gateway, cron, meeting-service, meeting-cron, task-management, communication, imessage-worker |  |
-| `JWT_SECRET` | meeting-service, meeting-cron, task-management, communication | same as PROD |
-| `LANGFUSE_SECRET_KEY` | gateway | same as PROD |
-| `LINEAR_CLIENT_SECRET` | gateway, task-management **/** meeting-service, meeting-cron, communication | separate values; same as PROD |
-| `LINEAR_WEBHOOK_SECRET` | gateway, task-management | same as PROD |
-| `MEETING_CAPTURE_PARTICIPANT_EMAIL_HMAC_SECRET` | meeting-service, meeting-cron | same as PROD |
-| `MEETING_CAPTURE_PARTICIPANT_EMAIL_KEY_BASE64` | meeting-service, meeting-cron | same as PROD |
-| `MICROSOFT_CLIENT_SECRET` | gateway | same as PROD |
-| `MIGRATION_DATABASE_URL` | gateway |  |
-| `NOTION_CLIENT_SECRET` | gateway | same as PROD |
-| `OPENAI_API_KEY` | meeting-service, meeting-cron, task-management, communication | same as PROD |
-| `OPENROUTER_API_KEY` | gateway, meeting-service, task-management, communication | same as PROD |
-| `PHOTON_PROJECT_SECRET` | communication, imessage-worker | same as PROD |
-| `POSTGRES_PASSWORD` | gateway |  |
-| `RECALL_API_KEY` | gateway, meeting-service, meeting-cron | same as PROD |
-| `RECALL_WEBHOOK_SECRET` | gateway, meeting-service, meeting-cron | same as PROD |
-| `RESEND_API_KEY` | gateway | same as PROD |
-| `SLACK_CLIENT_SECRET` | gateway, communication | same as PROD |
-| `SLACK_SIGNING_SECRET` | gateway, communication | same as PROD |
-| `SONIOX_API_KEY` | meeting-service | same as PROD |
-| `STRIPE_SECRET_KEY` | gateway, cron |  |
-| `STRIPE_WEBHOOK_SECRET` | gateway, cron |  |
-| `TAVILY_API_KEY` | meeting-service | same as PROD |
-| `TEAMS_APP_PASSWORD` | communication | same as PROD |
-| `TEAMS_APP_SECRET` | communication | same as PROD |
-| `TOKEN_ENCRYPTION_KEY` | imessage-worker | same as PROD |
-| `TYPESAFE_API_KEY` | gateway | same as PROD |
-| `VERCEL_AI_GATEWAY_KEY` | meeting-service, meeting-cron | same as PROD |
-| `WORKOS_ACTIONS_SECRET` | gateway, cron |  |
-| `WORKOS_API_KEY` | gateway, cron, meeting-service, meeting-cron, task-management, communication | same as PROD |
-| `WORKOS_COOKIE_PASSWORD` | gateway, cron, meeting-service, meeting-cron, task-management, communication | same as PROD |
-| `WORKOS_WEBHOOK_SECRET` | gateway, cron | same as PROD |
-| `XAI_API_KEY` | meeting-service, meeting-cron |  |
-
-Kept as empty strings, nothing to set unless you start using them:
-
-- `GOOGLE_AI_API_KEY`: cron, meeting-service, meeting-cron, task-management, communication
-- `GOOGLE_CLIENT_SECRET`: meeting-service, meeting-cron, task-management
-- `GROQ_API_KEY`: meeting-service, meeting-cron, task-management, communication
-- `S3_ACCESS_KEY`: meeting-service, meeting-cron, task-management, communication
-- `S3_SECRET_KEY`: meeting-service, meeting-cron, task-management, communication
-- `SLACK_CLIENT_SECRET`: meeting-service, meeting-cron, task-management
-- `SLACK_SIGNING_SECRET`: meeting-service, meeting-cron, task-management
