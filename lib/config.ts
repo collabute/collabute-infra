@@ -1,10 +1,11 @@
 // One description of every Collabute backend process, shared by the CDK stacks
-// (PROD on ECS Fargate, DEV on one EC2 host) and the SSM seeding script.
+// (PROD on ECS Fargate), the deploy workflow generator and the SSM seeding script.
 
 export const REGION = "us-east-1"
 export const ACCOUNT = "529710251156"
 
-export type EnvName = "prod" | "dev"
+/** The only environment. DEV was removed (2026-11); `develop` merges deploy nothing. */
+export type EnvName = "prod"
 
 // Docker images, one per service repo. Several processes share an image.
 export const IMAGES = {
@@ -27,7 +28,7 @@ export function prodTaskFamily(processId: string): string {
 type Sizing = { cpu: number; memoryMiB: number }
 
 export type ProcessDef = {
-  /** SSM path segment and container/compose name. */
+  /** SSM path segment, ECS service and container name. */
   id: string
   image: ImageId
   /** Overrides the image CMD. Unset keeps the Dockerfile CMD. */
@@ -35,7 +36,7 @@ export type ProcessDef = {
   /** HTTP port; unset for workers and crons. */
   port?: number
   healthPath?: string
-  /** Public hostname prefix: `${host}.collabute.ai` (prod) / `${host}-dev.collabute.ai` (dev). */
+  /** Public hostname prefix: `${host}.collabute.ai`. */
   publicHost?: string
   /** Cron expression (UTC) for run-to-completion jobs. */
   schedule?: string
@@ -108,23 +109,21 @@ export const PROCESSES: ProcessDef[] = [
 ]
 
 /**
- * Object storage, one bucket per env. Names match the buckets they
- * replace: the gateway stores `s3://<bucket>/...` on HubDocument nodes and in
+ * Object storage. The name matches the bucket it replaced: the gateway stores `s3://<bucket>/...` on HubDocument nodes and in
  * feedback_items.file_urls and checks the bucket on read, so keeping the name
  * avoids rewriting data.
  */
 export const FILES_BUCKET: Record<EnvName, string> = {
   prod: "collabute-files-jz2lqr2rc",
-  dev: "documents-2fnk9s72zuezyne",
 }
 
 export const DOMAIN = "collabute.ai"
 
 /** Receives CloudWatch alarms and GuardDuty findings. */
 export const ALERT_EMAIL = "behrooz@collabute.com"
-/** SNS topic that emails ALERT_EMAIL. CollabuteProd creates it; DEV alarms use it too. */
+/** SNS topic that emails ALERT_EMAIL. CollabuteProd creates it. */
 export const ALERTS_TOPIC = "collabute-prod-alerts"
-/** Account-wide log bucket for S3 access logs and VPC flow logs of both envs. CollabuteProd creates it. */
+/** Account-wide log bucket for S3 access logs and VPC flow logs. CollabuteProd creates it. */
 export const LOG_BUCKET = `collabute-logs-${ACCOUNT}`
 
 /** Region of the files bucket replicas (CollabuteReplica). */
@@ -134,18 +133,18 @@ export function replicaBucketName(env: EnvName): string {
   return `${FILES_BUCKET[env]}-usw2`
 }
 
-export function publicHostname(env: EnvName, host: string): string {
-  return env === "prod" ? `${host}.${DOMAIN}` : `${host}-dev.${DOMAIN}`
+export function publicHostname(_env: EnvName, host: string): string {
+  return `${host}.${DOMAIN}`
 }
 
 /** Private DNS namespace for service-to-service calls in PROD (Cloud Map). */
 export const PROD_NAMESPACE = "prod.collabute.internal"
 
 /** Internal base URL of an HTTP process, as other processes should call it. */
-export function internalUrl(env: EnvName, id: string): string {
+export function internalUrl(_env: EnvName, id: string): string {
   const p = PROCESSES.find((x) => x.id === id)
   if (!p?.port) throw new Error(`${id} has no port`)
-  return env === "prod" ? `http://${id}.${PROD_NAMESPACE}:${p.port}` : `http://${id}:${p.port}`
+  return `http://${id}.${PROD_NAMESPACE}:${p.port}`
 }
 
 /**
@@ -208,16 +207,15 @@ export const INFRA_OWNED_KEYS = new Set([
   "SES_EVENTS_TOPIC_ARN",
 ])
 
-/** INFRA_OWNED_KEYS plus the Inngest wiring, which points at our own Inngest server in both envs. */
+/** INFRA_OWNED_KEYS plus the Inngest wiring, which points at our own Inngest server. */
 export function infraOwnedKeys(_env: EnvName): Set<string> {
   return new Set([...INFRA_OWNED_KEYS, "INNGEST_BASE_URL", "INNGEST_DEV", "INNGEST_SERVE_HOST", "INNGEST_SERVE_ORIGIN", "INNGEST_SERVE_PATH"])
 }
 
 /**
- * Self-hosted Inngest in both envs. Private: PROD apps reach it through Cloud
- * Map, DEV apps through the compose network, and the dashboard is opened with
- * an SSM port forward. Its env lives under /collabute/<env>/inngest/ (keys;
- * PROD also INNGEST_POSTGRES_URI, DEV keeps state in SQLite and Valkey db 1).
+ * Self-hosted Inngest. Private: apps reach it through Cloud Map, and the
+ * dashboard is opened with an SSM port forward. Its env lives under
+ * /collabute/prod/inngest/ (keys and INNGEST_POSTGRES_URI).
  */
 export const INNGEST = {
   id: "inngest",
@@ -230,8 +228,8 @@ export const INNGEST = {
 }
 export const INNGEST_INTERNAL_URL = `http://${INNGEST.id}.${PROD_NAMESPACE}:${INNGEST.port}`
 
-export function inngestUrl(env: EnvName): string {
-  return env === "prod" ? INNGEST_INTERNAL_URL : `http://${INNGEST.id}:${INNGEST.port}`
+export function inngestUrl(_env: EnvName): string {
+  return INNGEST_INTERNAL_URL
 }
 
 /** Serve endpoints the Inngest server syncs, by process id. */

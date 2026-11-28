@@ -4,7 +4,7 @@ Status: **blocked. Do not remove anything yet.** This was decided on 2026-10-28.
 
 Collabute is becoming an individual, voice-first product. Flow, the voice agent, now pulls from and acts on third-party tools itself. It uses each vendor's remote MCP server, and each user authorizes it on the gateway. Nothing comes in anymore: no webhooks, no ticket sync and no Slack channel monitors.
 
-Because of that, the services below are being retired. **They stay running in DEV and PROD until every Flow change is live in PROD.** An agent preparing or merging the release PRs (`develop` → the PROD branch) for this work uses this file to remove them safely, after it confirms each precondition.
+Because of that, the services below are being retired. **They stay running in PROD until every Flow change is live in PROD.** (DEV was removed in 2026-11.) An agent preparing or merging the release PRs (`develop` → the PROD branch) for this work uses this file to remove them safely, after it confirms each precondition.
 
 ## What gets removed
 
@@ -13,10 +13,9 @@ Because of that, the services below are being retired. **They stay running in DE
 | `task-management` ECS service (`tasks-api.collabute.ai`) | `lib/config.ts` processes, `lib/prod-stack.ts` |
 | `communication` ECS service (`comms-api.collabute.ai`) | same |
 | ECR repos `collabute/task-management-service`, `collabute/communication-service`, and the deploy roles `collabute-deploy-task`, `collabute-deploy-communication` | `lib/shared-stack.ts`, `lib/config.ts` `IMAGES` |
-| SSM prefixes `/collabute/{dev,prod}/task-management/*` and `/collabute/{dev,prod}/communication/*` | `lib/ssm-env.ts`, `scripts/ssm-secret.sh` |
+| SSM prefixes `/collabute/prod/task-management/*` and `/collabute/prod/communication/*` | `lib/ssm-env.ts`, `scripts/ssm-secret.sh` |
 | `TASK_SERVICE_URL` and `COMMUNICATION_SERVICE_URL` (and the plural forms) | `infraEnv()` in `lib/config.ts` |
-| DNS records and ACM SANs for `tasks-api` and `comms-api`, both PROD and `-dev` | `prodCertificateArn` and the DNS setup |
-| The DEV compose services for task and communication | `lib/dev-bundle.ts` |
+| DNS records and ACM SANs for `tasks-api` and `comms-api` | `prodCertificateArn` and the DNS setup |
 
 **Memgraph is handled separately (2026-11-12).** The gateway moved the context graph to Postgres (collabute-gateway#257), and the `MemgraphFromNat` / `MemgraphFromDev` ingress rules are gone from the stacks. The Memgraph hosts are deleted by hand once the PROD copy is verified; this runbook no longer covers them.
 

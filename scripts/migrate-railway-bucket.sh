@@ -3,7 +3,6 @@
 # same name, then compare object counts and total bytes.
 #
 #   scripts/migrate-railway-bucket.sh prod     # Railway "collabute-files" -> s3://collabute-files-jz2lqr2rc
-#   scripts/migrate-railway-bucket.sh dev      # Railway "documents"       -> s3://documents-2fnk9s72zuezyne
 #
 # Needs: railway CLI logged in, run from a directory linked to the Collabute
 # Railway project (e.g. ../collabute-gateway); AWS CLI logged in to the target
@@ -11,11 +10,10 @@
 # Objects are staged in a private temp dir that is removed afterwards.
 set -euo pipefail
 
-env="${1:?env: prod|dev}"
+env="${1:?env: prod}"
 case "$env" in
   prod) railway_env=PROD; railway_bucket=collabute-files; bucket=collabute-files-jz2lqr2rc ;;
-  dev) railway_env=DEV; railway_bucket=documents; bucket=documents-2fnk9s72zuezyne ;;
-  *) echo "env must be prod or dev" >&2; exit 1 ;;
+  *) echo "env must be prod (DEV was removed)" >&2; exit 1 ;;
 esac
 
 creds=$(railway bucket credentials -b "$railway_bucket" -e "$railway_env" --json)

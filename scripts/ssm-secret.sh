@@ -3,7 +3,7 @@
 #
 #   pbpaste | scripts/ssm-secret.sh prod STRIPE_SECRET_KEY            # processes from docs/SECRETS-TODO.md
 #   pbpaste | scripts/ssm-secret.sh prod DATABASE_URL task-management # one group of a "separate values" key
-#   scripts/ssm-secret.sh dev INTERNAL_SERVICE_KEY --generate         # random 32-byte hex value
+#   scripts/ssm-secret.sh prod INTERNAL_SERVICE_KEY --generate        # random 32-byte hex value
 #   scripts/ssm-secret.sh prod GITHUB_APP_PRIVATE_KEY --file key.pem
 #
 # The value is read from stdin (or --file / --generate) and never printed.
@@ -11,7 +11,7 @@
 set -euo pipefail
 
 REGION=us-east-1
-env="${1:?env: prod|dev}"
+env="${1:?env: prod}"
 key="${2:?KEY}"
 shift 2
 
@@ -27,7 +27,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-case "$env" in prod|dev) ;; *) echo "env must be prod or dev" >&2; exit 1 ;; esac
+case "$env" in prod) ;; *) echo "env must be prod (DEV was removed)" >&2; exit 1 ;; esac
 
 todo="$(dirname "$0")/../docs/SECRETS-TODO.md"
 if [ -z "$procs" ]; then
