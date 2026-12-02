@@ -125,6 +125,8 @@ export const ALERT_EMAIL = "behrooz@collabute.com"
 export const ALERTS_TOPIC = "collabute-prod-alerts"
 /** Account-wide log bucket for S3 access logs and VPC flow logs. CollabuteProd creates it. */
 export const LOG_BUCKET = `collabute-logs-${ACCOUNT}`
+/** The account's default VPC in us-east-1 (172.31.0.0/16). Unused, but kept, so it gets flow logs too. */
+export const DEFAULT_VPC_ID = "vpc-0ccd18a63e98b9972"
 
 /** Region of the files bucket replicas (CollabuteReplica). */
 export const REPLICA_REGION = "us-west-2"

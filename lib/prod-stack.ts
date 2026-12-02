@@ -7,12 +7,14 @@ import * as ecs from "aws-cdk-lib/aws-ecs"
 import * as elasticache from "aws-cdk-lib/aws-elasticache"
 import * as elbv2 from "aws-cdk-lib/aws-elasticloadbalancingv2"
 import * as iam from "aws-cdk-lib/aws-iam"
+import * as lambda from "aws-cdk-lib/aws-lambda"
 import * as logs from "aws-cdk-lib/aws-logs"
 import * as scheduler from "aws-cdk-lib/aws-scheduler"
 import * as servicediscovery from "aws-cdk-lib/aws-servicediscovery"
 import type { Construct } from "constructs"
 import {
   ACCOUNT,
+  DEFAULT_VPC_ID,
   IMAGES,
   INNGEST,
   INNGEST_SERVE_PATHS,
@@ -70,6 +72,17 @@ export class ProdStack extends Stack {
       destination: ec2.FlowLogDestination.toS3(baseline.logBucket, "vpc-flow-logs/"),
       trafficType: ec2.FlowLogTrafficType.ALL,
     })
+    // The account's default VPC isn't used, but every VPC needs flow logs (SOC 2).
+    // The log bucket policy already lets log delivery write under vpc-flow-logs/.
+    const defaultVpcFlowLog = new ec2.CfnFlowLog(this, "DefaultVpcFlowLogs", {
+      resourceType: "VPC",
+      resourceId: DEFAULT_VPC_ID,
+      trafficType: "ALL",
+      logDestinationType: "s3",
+      logDestination: `${baseline.logBucket.bucketArn}/vpc-flow-logs/`,
+      tags: [{ key: "Name", value: "collabute-default-vpc" }],
+    })
+    if (baseline.logBucket.policy) defaultVpcFlowLog.node.addDependency(baseline.logBucket.policy)
     const alarm = (id: string, metric: cloudwatch.IMetric, props: Omit<cloudwatch.CreateAlarmOptions, "metric">) => {
       const a = new cloudwatch.Alarm(this, `Alarm-${id}`, {
         alarmName: `collabute-prod-${id}`,
@@ -305,6 +318,28 @@ export class ProdStack extends Stack {
           evaluationPeriods: 5,
         })
       }
+    }
+
+    // Every Lambda in the stack (today only the AwsCustomResource singleton behind
+    // the password policy) alarms on any error.
+    for (const fn of this.node.findAll().filter((c): c is lambda.CfnFunction => c instanceof lambda.CfnFunction)) {
+      const id = fn.node.scope?.node.id ?? fn.node.id
+      alarm(
+        `lambda-${id}-errors`,
+        new cloudwatch.Metric({
+          namespace: "AWS/Lambda",
+          metricName: "Errors",
+          dimensionsMap: { FunctionName: fn.ref },
+          statistic: "Sum",
+          period: Duration.minutes(5),
+        }),
+        {
+          alarmDescription: `Lambda ${id}: one or more errors in 5 minutes`,
+          threshold: 1,
+          evaluationPeriods: 1,
+          comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        },
+      )
     }
 
     new CfnOutput(this, "AlbDnsName", { value: alb.loadBalancerDnsName })
