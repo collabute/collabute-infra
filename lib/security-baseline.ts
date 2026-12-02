@@ -124,7 +124,15 @@ export class SecurityBaseline extends Construct {
       objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
       serverAccessLogsBucket: this.logBucket,
       serverAccessLogsPrefix: "s3-access/cloudtrail/",
-      lifecycleRules: [{ expiration: Duration.days(AUDIT_LOG_DAYS) }],
+      // Delete protection: versioning plus Object Lock. GOVERNANCE retention equals the
+      // lifecycle expiration, so locks have lapsed by the time old versions are removed
+      // (delete marker at AUDIT_LOG_DAYS, the old version a day later).
+      versioned: true,
+      objectLockEnabled: true,
+      objectLockDefaultRetention: s3.ObjectLockRetention.governance(Duration.days(AUDIT_LOG_DAYS)),
+      lifecycleRules: [
+        { expiration: Duration.days(AUDIT_LOG_DAYS), noncurrentVersionExpiration: Duration.days(1) },
+      ],
       removalPolicy: RemovalPolicy.RETAIN,
     })
     new cloudtrail.Trail(this, "Trail", {
