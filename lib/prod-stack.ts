@@ -201,7 +201,9 @@ export class ProdStack extends Stack {
     const https = alb.addListener("Https", {
       port: 443,
       certificates: [elbv2.ListenerCertificate.fromArn(props.certificateArn)],
-      sslPolicy: elbv2.SslPolicy.FIPS_TLS13_12,
+      // X25519MLKEM768 first. Classical x25519, P-256, and P-384 stay offered.
+      // FIPS policies include the hybrid but not classical x25519.
+      sslPolicy: elbv2.SslPolicy.TLS13_12_RES_PQ,
       defaultAction: elbv2.ListenerAction.fixedResponse(404, { contentType: "text/plain", messageBody: "not found" }),
     })
     alarm("alb-5xx", alb.metrics.httpCodeElb(elbv2.HttpCodeElb.ELB_5XX_COUNT, { period: Duration.minutes(5) }), {
