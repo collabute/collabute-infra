@@ -1,5 +1,6 @@
 # Shows what a PR would change in AWS: `cdk diff` of every stack, read-only.
 # The collabute-infra-diff role (CollabuteShared) can only read; merging to main deploys.
+# Context lookups must already be in the committed cdk.context.json (run `npx cdk synth` locally).
 name: Infra diff
 
 on:
@@ -47,11 +48,12 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: cdk diff
-        # --method template reads the deployed templates through the CDK lookup role;
-        # a change-set diff would need the deploy role, which this role can't assume.
+        # This role assumes no CDK bootstrap role: --method template reads the deployed
+        # templates with its own credentials (the CLI warns that it couldn't assume the
+        # lookup role and proceeds), and --no-lookups takes context from cdk.context.json.
         run: |
           set -o pipefail
-          npx cdk diff --all --method template --no-color 2>&1 | tee cdk-diff.txt
+          npx cdk diff --all --method template --no-lookups --no-color 2>&1 | tee cdk-diff.txt
 
       - name: Post diff
         if: always()

@@ -1,6 +1,7 @@
 # Merge to main -> `cdk deploy` every stack (CollabuteShared, CollabuteReplica, CollabuteProd).
 # The collabute-infra-deploy role (CollabuteShared) trusts main only. CloudFormation runs
-# as the CDK bootstrap exec role.
+# as the CDK bootstrap exec role. --no-lookups: context comes from the committed
+# cdk.context.json, so the role needs no CDK lookup role.
 name: Deploy infra to AWS
 
 on:
@@ -51,8 +52,8 @@ jobs:
       - name: cdk diff
         run: |
           set -o pipefail
-          npx cdk diff --all --no-color 2>&1 | tee cdk-diff.txt
+          npx cdk diff --all --no-lookups --no-color 2>&1 | tee cdk-diff.txt
           { echo '### cdk diff'; echo; echo '```'; head -c 60000 cdk-diff.txt; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: cdk deploy
-        run: npx cdk deploy --all --require-approval never --ci --no-color
+        run: npx cdk deploy --all --no-lookups --require-approval never --ci --no-color

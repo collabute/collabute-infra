@@ -18,7 +18,7 @@ export const INFRA_DEPLOY_ROLE = "collabute-infra-deploy"
 export const INFRA_DIFF_ROLE = "collabute-infra-diff"
 
 /** CDK bootstrap roles (qualifier hnb659fds). Only REGION is bootstrapped; CollabuteReplica uses the legacy synthesizer. */
-function bootstrapRoleArn(kind: "deploy" | "file-publishing" | "image-publishing" | "lookup"): string {
+function bootstrapRoleArn(kind: "deploy" | "file-publishing" | "image-publishing"): string {
   return `arn:aws:iam::${ACCOUNT}:role/cdk-hnb659fds-${kind}-role-${ACCOUNT}-${REGION}`
 }
 
@@ -104,14 +104,22 @@ export class SharedStack extends Stack {
       return role
     }
 
-    // What `cdk synth` reads itself (bin/app.ts): SSM parameter names (lib/ssm-env.ts,
+    // What `cdk synth` and `cdk diff` read themselves (bin/app.ts): SSM parameter names (lib/ssm-env.ts,
     // WithDecryption false, so no secret values) and the `prod` digests (lib/image-digests.ts).
-    const synthReads = [
+    // Context lookups come from the committed cdk.context.json (the workflows pass --no-lookups),
+    // and deployed templates are read with the role's own credentials: the CLI falls back to
+    // them when it can't assume the CDK lookup role. Neither role may assume it.
+    const readOnly = [
       new iam.PolicyStatement({
         actions: ["ssm:GetParametersByPath", "ssm:GetParameters"],
         resources: [`arn:aws:ssm:${REGION}:${ACCOUNT}:parameter/collabute/*`],
       }),
       new iam.PolicyStatement({ actions: ["ecr:DescribeImages"], resources: repos.map((r) => r.repositoryArn) }),
+      new iam.PolicyStatement({
+        actions: ["cloudformation:DescribeStacks", "cloudformation:GetTemplate"],
+        resources: [`arn:aws:cloudformation:${REGION}:${ACCOUNT}:stack/*`],
+      }),
+      new iam.PolicyStatement({ actions: ["cloudformation:ListStacks"], resources: ["*"] }),
     ]
     // CollabuteReplica (REPLICA_REGION) uses the legacy synthesizer: the CLI reads and
     // deploys it with the caller's own credentials, not a bootstrap role.
@@ -140,10 +148,10 @@ export class SharedStack extends Stack {
     deploy.addToPolicy(
       new iam.PolicyStatement({
         actions: ["sts:AssumeRole", "sts:TagSession"],
-        resources: (["deploy", "file-publishing", "image-publishing", "lookup"] as const).map(bootstrapRoleArn),
+        resources: (["deploy", "file-publishing", "image-publishing"] as const).map(bootstrapRoleArn),
       }),
     )
-    for (const s of synthReads) deploy.addToPolicy(s)
+    for (const s of readOnly) deploy.addToPolicy(s)
     deploy.addToPolicy(replicaStackRead)
     deploy.addToPolicy(
       new iam.PolicyStatement({
@@ -162,26 +170,17 @@ export class SharedStack extends Stack {
       }),
     )
 
-    // Pull requests: read-only. `cdk diff --method template` reads the deployed templates
-    // through the lookup role (ReadOnlyAccess); it never gets the deploy role.
+    // Pull requests: read-only, and no CDK bootstrap role at all (the lookup role has
+    // ReadOnlyAccess to the whole account, files bucket included). `cdk diff --method
+    // template` needs only the reads above.
     const diff = infraRole(
       "InfraDiff",
       INFRA_DIFF_ROLE,
       `${INFRA_REPO_SUB}:pull_request`,
       `GitHub Actions cdk diff for ${INFRA_REPO} pull requests (read-only)`,
     )
-    diff.addToPolicy(
-      new iam.PolicyStatement({ actions: ["sts:AssumeRole", "sts:TagSession"], resources: [bootstrapRoleArn("lookup")] }),
-    )
-    for (const s of synthReads) diff.addToPolicy(s)
+    for (const s of readOnly) diff.addToPolicy(s)
     diff.addToPolicy(replicaStackRead)
-    diff.addToPolicy(
-      new iam.PolicyStatement({
-        actions: ["cloudformation:DescribeStacks", "cloudformation:GetTemplate"],
-        resources: [`arn:aws:cloudformation:${REGION}:${ACCOUNT}:stack/*`],
-      }),
-    )
-    diff.addToPolicy(new iam.PolicyStatement({ actions: ["cloudformation:ListStacks"], resources: ["*"] }))
 
     new CfnOutput(this, "InfraDeployRole", { value: deploy.roleArn })
     new CfnOutput(this, "InfraDiffRole", { value: diff.roleArn })
