@@ -65,6 +65,15 @@ export class ProdStack extends Stack {
         { name: "public", subnetType: ec2.SubnetType.PUBLIC, cidrMask: 24 },
         { name: "private", subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS, cidrMask: 22 },
       ],
+      // S3 traffic (ECR image layers, the files bucket) goes through this free
+      // endpoint instead of the NAT. Without it the scheduled cron tasks, which
+      // pull a ~190 MB image on every run, put ~75 GB/day through the NAT.
+      gatewayEndpoints: {
+        S3: {
+          service: ec2.GatewayVpcEndpointAwsService.S3,
+          subnets: [{ subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS }],
+        },
+      },
     })
 
     const baseline = new SecurityBaseline(this, "Security")
