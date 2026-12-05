@@ -1,0 +1,75 @@
+# Shows what a PR would change in AWS: `cdk diff` of every stack, read-only.
+# The collabute-infra-diff role (CollabuteShared) can only read; merging to main deploys.
+name: Infra diff
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: infra-diff-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  AWS_REGION: us-east-1
+  ROLE_ARN: arn:aws:iam::529710251156:role/collabute-infra-diff
+
+jobs:
+  diff:
+    # Fork PRs get no OIDC token, so they can't assume the role.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.18.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm run typecheck
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: cdk diff
+        # --method template reads the deployed templates through the CDK lookup role;
+        # a change-set diff would need the deploy role, which this role can't assume.
+        run: |
+          set -o pipefail
+          npx cdk diff --all --method template --no-color 2>&1 | tee cdk-diff.txt
+
+      - name: Post diff
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs")
+            const marker = "<!-- infra-diff -->"
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            let diff = fs.existsSync("cdk-diff.txt") ? fs.readFileSync("cdk-diff.txt", "utf8") : "(cdk diff did not run)"
+            const limit = 60000
+            if (diff.length > limit) diff = diff.slice(0, limit) + `\n\n... truncated, full diff in the run log`
+            const status = "${{ job.status }}" === "success" ? "" : " (failed)"
+            const body = `${marker}\n### cdk diff${status}\n\nMerging to \`main\` deploys this. [Run](${run})\n\n\`\`\`\n${diff}\n\`\`\`\n`
+            await core.summary.addRaw(body).write()
+            const { owner, repo } = context.repo
+            const issue_number = context.payload.pull_request.number
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number })
+            const mine = comments.find((c) => c.user.type === "Bot" && c.body.startsWith(marker))
+            if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body })
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body })

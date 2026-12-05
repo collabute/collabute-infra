@@ -4,7 +4,7 @@ AWS infrastructure for the Collabute backends (account `529710251156`, `us-east-
 
 | Stack | What it is |
 |---|---|
-| `CollabuteShared` | ECR repositories (`collabute/{gateway,meeting-service,task-management-service,communication-service}`) and the GitHub Actions deploy roles (`collabute-deploy-<image>`, OIDC, one per service repo). |
+| `CollabuteShared` | ECR repositories (`collabute/{gateway,meeting-service,task-management-service,communication-service}`), the GitHub Actions deploy roles (`collabute-deploy-<image>`, OIDC, one per service repo) and this repo's own roles (`collabute-infra-deploy`, `collabute-infra-diff`). |
 | `CollabuteProd` | Fully managed PROD: VPC with one NAT gateway (fixed egress IP), ECS Fargate (arm64) services behind an HTTPS ALB, private service discovery (`*.prod.collabute.internal`), Valkey (ElastiCache, TLS), crons on EventBridge Scheduler, logs in CloudWatch (`/collabute/prod/<process>`). |
 | `CollabuteReplica` | us-west-2 replica of the PROD files bucket. Deployed automatically before `CollabuteProd`; needs no CDK bootstrap in us-west-2. |
 
@@ -62,11 +62,29 @@ After changing `scripts/write-deploy-workflows.ts`, regenerate the workflows (`n
 
 ## Infrastructure changes
 
+Changes go through a PR to `main`; GitHub Actions applies them:
+
+- **PRs** run [`infra-diff.yml`](.github/workflows/infra-diff.yml): typecheck, then `cdk diff --all --method template`, posted as a sticky PR comment and in the job summary. It runs as `collabute-infra-diff`, which can only read (the CDK lookup role, CloudFormation templates, SSM parameter names, ECR digests) and is denied `kms:Decrypt`.
+- **Merges to `main`** run [`infra-deploy.yml`](.github/workflows/infra-deploy.yml) ("Deploy infra to AWS"): typecheck, `cdk diff --all` (log + job summary), then `cdk deploy --all --require-approval never`. It runs as `collabute-infra-deploy`, which trusts `main` only and assumes the CDK bootstrap roles in us-east-1 (CloudFormation runs as the bootstrap exec role). `CollabuteReplica` uses the legacy synthesizer, so the role also has CloudFormation rights on that stack in us-west-2 and bucket-level rights on the replica bucket. Deploys never overlap (one concurrency group), and `workflow_dispatch` reruns the deploy from `main`.
+
+Both roles trust this repo by GitHub's immutable OIDC subject (`repo:collabute@180871523/collabute-infra@1429243475:…`), not `repo:collabute/collabute-infra:…`.
+
+**The roles live in `CollabuteShared`, so a change to them must be deployed once by hand** before the workflows can use it (bootstrap step; also the very first time):
+
 ```bash
 pnpm install
-npx cdk diff
-npx cdk deploy CollabuteProd     # or CollabuteShared
+npx cdk diff CollabuteShared
+npx cdk deploy CollabuteShared
 ```
+
+Running by hand is the same otherwise:
+
+```bash
+npx cdk diff --all
+npx cdk deploy CollabuteProd     # or --all
+```
+
+Don't merge an infra PR while a service deploy is rolling: synth pins each image's current `prod` digest (see "Deploying services").
 
 `cdk.json` context:
 - `prodCertificateArn`: ACM certificate for `api`, `meeting-api`, `tasks-api`, `comms-api`.collabute.ai.
