@@ -16,6 +16,8 @@ export const INFRA_REPO = "collabute/collabute-infra"
 const INFRA_REPO_SUB = "repo:collabute@180871523/collabute-infra@1429243475"
 export const INFRA_DEPLOY_ROLE = "collabute-infra-deploy"
 export const INFRA_DIFF_ROLE = "collabute-infra-diff"
+/** GitHub environment of the deploy job. Its branch policy allows only main. */
+export const INFRA_DEPLOY_ENVIRONMENT = "production"
 
 /** CDK bootstrap roles (qualifier hnb659fds). Only REGION is bootstrapped; CollabuteReplica uses the legacy synthesizer. */
 function bootstrapRoleArn(kind: "deploy" | "file-publishing" | "image-publishing"): string {
@@ -104,14 +106,15 @@ export class SharedStack extends Stack {
       return role
     }
 
-    // What `cdk synth` and `cdk diff` read themselves (bin/app.ts): SSM parameter names (lib/ssm-env.ts,
-    // WithDecryption false, so no secret values) and the `prod` digests (lib/image-digests.ts).
+    // What `cdk synth` and `cdk diff` read themselves (bin/app.ts): SSM parameters by path
+    // (lib/ssm-env.ts, WithDecryption false, so no secret values; no ssm:GetParameters, which
+    // could fetch old versions by `name:version`) and the `prod` digests (lib/image-digests.ts).
     // Context lookups come from the committed cdk.context.json (the workflows pass --no-lookups),
     // and deployed templates are read with the role's own credentials: the CLI falls back to
     // them when it can't assume the CDK lookup role. Neither role may assume it.
     const readOnly = [
       new iam.PolicyStatement({
-        actions: ["ssm:GetParametersByPath", "ssm:GetParameters"],
+        actions: ["ssm:GetParametersByPath"],
         resources: [`arn:aws:ssm:${REGION}:${ACCOUNT}:parameter/collabute/*`],
       }),
       new iam.PolicyStatement({ actions: ["ecr:DescribeImages"], resources: repos.map((r) => r.repositoryArn) }),
@@ -138,12 +141,13 @@ export class SharedStack extends Stack {
     })
 
     // Merges to main: assume the bootstrap roles (CloudFormation runs as the bootstrap
-    // exec role), plus what the legacy-synthesized CollabuteReplica needs directly.
+    // exec role), plus what the legacy-synthesized CollabuteReplica needs directly. Only
+    // jobs in the `production` environment (branch policy: main only) may assume it.
     const deploy = infraRole(
       "InfraDeploy",
       INFRA_DEPLOY_ROLE,
-      `${INFRA_REPO_SUB}:ref:refs/heads/main`,
-      `GitHub Actions cdk deploy for ${INFRA_REPO} (main only)`,
+      `${INFRA_REPO_SUB}:environment:${INFRA_DEPLOY_ENVIRONMENT}`,
+      `GitHub Actions cdk deploy for ${INFRA_REPO} (environment ${INFRA_DEPLOY_ENVIRONMENT}, main only)`,
     )
     deploy.addToPolicy(
       new iam.PolicyStatement({
@@ -160,6 +164,14 @@ export class SharedStack extends Stack {
           `arn:aws:cloudformation:${REPLICA_REGION}:${ACCOUNT}:stack/CollabuteReplica/*`,
           `arn:aws:cloudformation:${REPLICA_REGION}:${ACCOUNT}:changeSet/*`,
         ],
+      }),
+    )
+    // The deploy waits until no PROD service is rolling, so synth pins the digests that are live.
+    deploy.addToPolicy(new iam.PolicyStatement({ actions: ["ecs:ListServices"], resources: ["*"] }))
+    deploy.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ["ecs:DescribeServices"],
+        resources: [`arn:aws:ecs:${REGION}:${ACCOUNT}:service/${PROD_CLUSTER}/*`],
       }),
     )
     // CloudFormation acts on the replica bucket with the caller's credentials (bucket-level only, no objects).

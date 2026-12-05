@@ -1,7 +1,7 @@
 # Merge to main -> `cdk deploy` every stack (CollabuteShared, CollabuteReplica, CollabuteProd).
-# The collabute-infra-deploy role (CollabuteShared) trusts main only. CloudFormation runs
-# as the CDK bootstrap exec role. --no-lookups: context comes from the committed
-# cdk.context.json, so the role needs no CDK lookup role.
+# The collabute-infra-deploy role (CollabuteShared) trusts only jobs in the `production`
+# environment, whose branch policy allows only main. CloudFormation runs as the CDK bootstrap
+# exec role. --no-lookups: context comes from the committed cdk.context.json.
 name: Deploy infra to AWS
 
 on:
@@ -20,22 +20,24 @@ concurrency:
 env:
   AWS_REGION: us-east-1
   ROLE_ARN: arn:aws:iam::529710251156:role/collabute-infra-deploy
+  ECS_CLUSTER: collabute-prod
 
 jobs:
   deploy:
-    # The deploy role only trusts main, so a manual run elsewhere would fail anyway.
     if: github.ref_name == 'main'
+    environment: production
     runs-on: ubuntu-24.04-arm
-    # ALB and ECS updates can be slow; stays under the 1h role session.
-    timeout-minutes: 45
+    # ALB and ECS updates can be slow (plus up to 20 min waiting for service deploys);
+    # stays under the 1h role session.
+    timeout-minutes: 55
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
           version: 11.18.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: pnpm
@@ -44,16 +46,35 @@ jobs:
 
       - run: pnpm run typecheck
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ env.ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: cdk diff
+        # Diffs every stack.
         run: |
           set -o pipefail
-          npx cdk diff --all --no-lookups --no-color 2>&1 | tee cdk-diff.txt
+          npx cdk diff --no-lookups --no-color 2>&1 | tee cdk-diff.txt
           { echo '### cdk diff'; echo; echo '```'; head -c 60000 cdk-diff.txt; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Wait for service deploys to finish
+        # Synth pins each image's current `prod` digest. If a service repo's deploy is still
+        # rolling, deploying now could pin the previous digest and roll the service back.
+        run: |
+          deadline=$((SECONDS + 1200))
+          while :; do
+            services=$(aws ecs list-services --cluster "$ECS_CLUSTER" --query 'serviceArns[]' --output text)
+            if [ -z "$services" ]; then echo "No services."; break; fi
+            busy=$(echo $services | xargs -n 10 aws ecs describe-services --cluster "$ECS_CLUSTER" \
+              --query 'services[?length(deployments) > `1` || length(deployments[?rolloutState==`IN_PROGRESS`]) > `0`].serviceName' \
+              --output text --services | tr -s '\t\n' ' ')
+            if [ -z "${busy// /}" ]; then echo "No service deploy in progress."; break; fi
+            if [ $SECONDS -ge $deadline ]; then echo "::error::Still deploying after 20 min: $busy"; exit 1; fi
+            echo "Waiting for: $busy"
+            sleep 20
+          done
+
       - name: cdk deploy
+        # Re-runs synth, so the `prod` digests are resolved now, after the wait.
         run: npx cdk deploy --all --no-lookups --require-approval never --ci --no-color

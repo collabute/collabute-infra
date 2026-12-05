@@ -27,13 +27,13 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
           version: 11.18.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: pnpm
@@ -42,22 +42,24 @@ jobs:
 
       - run: pnpm run typecheck
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ env.ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: cdk diff
-        # This role assumes no CDK bootstrap role: --method template reads the deployed
-        # templates with its own credentials (the CLI warns that it couldn't assume the
-        # lookup role and proceeds), and --no-lookups takes context from cdk.context.json.
+        # Diffs every stack. This role assumes no CDK bootstrap role: --method template reads
+        # the deployed templates with its own credentials (the CLI warns that it couldn't
+        # assume the lookup role and proceeds), and --no-lookups takes context from cdk.context.json.
         run: |
           set -o pipefail
-          npx cdk diff --all --method template --no-lookups --no-color 2>&1 | tee cdk-diff.txt
+          npx cdk diff --method template --no-lookups --no-color 2>&1 | tee cdk-diff.txt
 
       - name: Post diff
         if: always()
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          JOB_STATUS: ${{ job.status }}
         with:
           script: |
             const fs = require("fs")
@@ -66,12 +68,13 @@ jobs:
             let diff = fs.existsSync("cdk-diff.txt") ? fs.readFileSync("cdk-diff.txt", "utf8") : "(cdk diff did not run)"
             const limit = 60000
             if (diff.length > limit) diff = diff.slice(0, limit) + `\n\n... truncated, full diff in the run log`
-            const status = "${{ job.status }}" === "success" ? "" : " (failed)"
-            const body = `${marker}\n### cdk diff${status}\n\nMerging to \`main\` deploys this. [Run](${run})\n\n\`\`\`\n${diff}\n\`\`\`\n`
+            const status = process.env.JOB_STATUS
+            const label = status === "success" ? "" : ` (${status === "cancelled" ? "cancelled" : "failed"})`
+            const body = `${marker}\n### cdk diff${label}\n\nMerging to \`main\` deploys this. [Run](${run})\n\n\`\`\`\n${diff}\n\`\`\`\n`
             await core.summary.addRaw(body).write()
             const { owner, repo } = context.repo
             const issue_number = context.payload.pull_request.number
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number })
-            const mine = comments.find((c) => c.user.type === "Bot" && c.body.startsWith(marker))
+            const mine = comments.find((c) => c.user?.login === "github-actions[bot]" && c.body?.startsWith(marker))
             if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body })
             else await github.rest.issues.createComment({ owner, repo, issue_number, body })
