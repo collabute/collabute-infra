@@ -88,7 +88,7 @@ export const PROCESSES: ProcessDef[] = [
     port: 3004,
     healthPath: "/health",
     publicHost: "tasks-api",
-    prod: { cpu: 256, memoryMiB: 512, count: 1 },
+    prod: { cpu: 256, memoryMiB: 512, count: 0 },
   },
   {
     id: "communication",
@@ -97,13 +97,13 @@ export const PROCESSES: ProcessDef[] = [
     port: 3003,
     healthPath: "/health",
     publicHost: "comms-api",
-    prod: { cpu: 256, memoryMiB: 512, count: 1 },
+    prod: { cpu: 256, memoryMiB: 512, count: 0 },
   },
   {
     id: "imessage-worker",
     image: "communication",
     command: ["node", "dist/imessage/imessage.worker.js"],
-    prod: { cpu: 256, memoryMiB: 512, count: 1 },
+    prod: { cpu: 256, memoryMiB: 512, count: 0 },
     requiresSsm: ["PHOTON_PROJECT_SECRET"], // exits immediately without Photon credentials
   },
 ]
