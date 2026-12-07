@@ -11,8 +11,6 @@ export type EnvName = "prod"
 export const IMAGES = {
   gateway: { ecr: "collabute/gateway", repo: "collabute/collabute-gateway", prodBranch: "main" },
   meeting: { ecr: "collabute/meeting-service", repo: "collabute/collabute-meeting-service", prodBranch: "master" },
-  task: { ecr: "collabute/task-management-service", repo: "collabute/collabute-task-management-service", prodBranch: "main" },
-  communication: { ecr: "collabute/communication-service", repo: "collabute/collabute-communication-service", prodBranch: "master" },
 } as const
 
 export type ImageId = keyof typeof IMAGES
@@ -81,31 +79,6 @@ export const PROCESSES: ProcessDef[] = [
     schedule: "*/5 * * * ? *",
     prod: { cpu: 256, memoryMiB: 512, count: 0 },
   },
-  {
-    id: "task-management",
-    image: "task",
-    command: ["node", "dist/src/main.js"],
-    port: 3004,
-    healthPath: "/health",
-    publicHost: "tasks-api",
-    prod: { cpu: 256, memoryMiB: 512, count: 0 },
-  },
-  {
-    id: "communication",
-    image: "communication",
-    command: ["node", "dist/main.js"],
-    port: 3003,
-    healthPath: "/health",
-    publicHost: "comms-api",
-    prod: { cpu: 256, memoryMiB: 512, count: 0 },
-  },
-  {
-    id: "imessage-worker",
-    image: "communication",
-    command: ["node", "dist/imessage/imessage.worker.js"],
-    prod: { cpu: 256, memoryMiB: 512, count: 0 },
-    requiresSsm: ["PHOTON_PROJECT_SECRET"], // exits immediately without Photon credentials
-  },
 ]
 
 /**
@@ -161,9 +134,6 @@ export function infraEnv(env: EnvName, redisUrl: string): Record<string, string>
     API_GATEWAY_URL: internalUrl(env, "gateway"),
     MEETING_SERVICE_URL: internalUrl(env, "meeting-service"),
     MEETINGS_SERVICE_URL: internalUrl(env, "meeting-service"),
-    TASK_SERVICE_URL: internalUrl(env, "task-management"),
-    TASKS_SERVICE_URL: internalUrl(env, "task-management"),
-    COMMUNICATION_SERVICE_URL: internalUrl(env, "communication"),
   }
 }
 
@@ -202,9 +172,6 @@ export const INFRA_OWNED_KEYS = new Set([
   "API_GATEWAY_URL",
   "MEETING_SERVICE_URL",
   "MEETINGS_SERVICE_URL",
-  "TASK_SERVICE_URL",
-  "TASKS_SERVICE_URL",
-  "COMMUNICATION_SERVICE_URL",
   "SES_CONFIGURATION_SET",
   "SES_EVENTS_TOPIC_ARN",
 ])
@@ -238,8 +205,6 @@ export function inngestUrl(_env: EnvName): string {
 export const INNGEST_SERVE_PATHS: Record<string, string> = {
   gateway: "/api/inngest-gateway",
   "meeting-service": "/api/inngest",
-  "task-management": "/inngest",
-  communication: "/inngest",
 }
 
 export function ssmPrefix(env: EnvName, processId: string): string {

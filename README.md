@@ -4,13 +4,13 @@ AWS infrastructure for the Collabute backends (account `529710251156`, `us-east-
 
 | Stack | What it is |
 |---|---|
-| `CollabuteShared` | ECR repositories (`collabute/{gateway,meeting-service,task-management-service,communication-service}`), the GitHub Actions deploy roles (`collabute-deploy-<image>`, OIDC, one per service repo) and this repo's own roles (`collabute-infra-deploy`, `collabute-infra-diff`). |
+| `CollabuteShared` | ECR repositories (`collabute/{gateway,meeting-service}`), the GitHub Actions deploy roles (`collabute-deploy-<image>`, OIDC, one per service repo) and this repo's own roles (`collabute-infra-deploy`, `collabute-infra-diff`). |
 | `CollabuteProd` | Fully managed PROD: VPC with one NAT gateway (fixed egress IP), ECS Fargate (arm64) services behind an HTTPS ALB, private service discovery (`*.prod.collabute.internal`), Valkey (ElastiCache, TLS), crons on EventBridge Scheduler, logs in CloudWatch (`/collabute/prod/<process>`). |
 | `CollabuteReplica` | us-west-2 replica of the PROD files bucket. Deployed automatically before `CollabuteProd`; needs no CDK bootstrap in us-west-2. |
 
 There is no DEV environment. It was removed in 2026-11: merges to `develop` deploy nothing, and only the PROD branch deploys.
 
-> **Pending decommission:** `task-management` and `communication` are being retired after the Flow migration reaches PROD. Don't remove them early. Follow [`docs/DECOMMISSION-flow-migration.md`](docs/DECOMMISSION-flow-migration.md).
+> **Decommissioned (2026-12-07):** `task-management`, `communication` and `imessage-worker` were removed. See [`docs/DECOMMISSION-flow-migration.md`](docs/DECOMMISSION-flow-migration.md).
 
 Every process, its image, command, port, health check, hostname and size lives in [`lib/config.ts`](lib/config.ts). The deploy workflows in the service repos are generated from it.
 
@@ -22,9 +22,9 @@ All env vars live in SSM Parameter Store, one parameter per key per process:
 /collabute/prod/<process>/<KEY>
 ```
 
-`<process>` is one of `gateway`, `cron`, `meeting-service`, `meeting-cron`, `task-management`, `communication`, `imessage-worker`. Config values are `String`, secrets are `SecureString`. A `String` set to `__EMPTY__` becomes an empty env var. `String` values are readable by the PR diff role, so synth refuses a `String` whose name looks like a credential (`SECRET`, `PASSWORD`, `TOKEN`, `KEY`, `DSN`, … unless it is an `_ID`/`_URL`/`PUBLIC` name; see `isSecretLikeKey()` in `lib/ssm-env.ts`) or whose value is a URL with a password, unless it is `__EMPTY__`.
+`<process>` is one of `gateway`, `cron`, `meeting-service`, `meeting-cron` (plus `inngest` for the Inngest server). Config values are `String`, secrets are `SecureString`. A `String` set to `__EMPTY__` becomes an empty env var. `String` values are readable by the PR diff role, so synth refuses a `String` whose name looks like a credential (`SECRET`, `PASSWORD`, `TOKEN`, `KEY`, `DSN`, … unless it is an `_ID`/`_URL`/`PUBLIC` name; see `isSecretLikeKey()` in `lib/ssm-env.ts`) or whose value is a URL with a password, unless it is `__EMPTY__`.
 
-Set in code, never in SSM (see `infraEnv()` in `lib/config.ts`): `REDIS_URL`, `PORT`, and the service-to-service URLs (`API_GATEWAY_URL`, `MEETING_SERVICE_URL`, `TASK_SERVICE_URL`, `COMMUNICATION_SERVICE_URL`, and the plural variants).
+Set in code, never in SSM (see `infraEnv()` in `lib/config.ts`): `REDIS_URL`, `PORT`, and the service-to-service URLs (`API_GATEWAY_URL`, `MEETING_SERVICE_URL`, `MEETINGS_SERVICE_URL`).
 
 - **Change a value**: update the parameter, then redeploy the process (`aws ecs update-service --cluster collabute-prod --service <id> --force-new-deployment`). Crons read the new value on their next run.
 - **Add or remove a key**: `npx cdk deploy CollabuteProd`. The stack wires whatever exists under the prefix at deploy time.
@@ -35,7 +35,7 @@ Set in code, never in SSM (see `infraEnv()` in `lib/config.ts`): `REDIS_URL`, `P
 PROD runs its own Inngest server (`inngest/inngest`, version pinned in `INNGEST` in `lib/config.ts`) as the `inngest` ECS service. It uses a dedicated Valkey (`collabute-prod-inngest`) and the `inngest` database and role in the PROD Neon project.
 
 - Apps reach it at `http://inngest.prod.collabute.internal:8288` (`INNGEST_BASE_URL`, `INNGEST_DEV=0`, set in code). Each HTTP service advertises its internal URL (`INNGEST_SERVE_HOST`/`INNGEST_SERVE_PATH`), and the server re-syncs every serve endpoint in `INNGEST_SERVE_PATHS` every 60 seconds, so redeploys are picked up without a manual sync.
-- Keys: `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` are generated hex values in SSM under `/collabute/prod/inngest/` and each app's prefix. Rotate by writing new values to all of them (`scripts/ssm-secret.sh prod INNGEST_SIGNING_KEY inngest,gateway,cron,meeting-service,meeting-cron,task-management,communication --generate`), then force a new deployment of every service.
+- Keys: `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` are generated hex values in SSM under `/collabute/prod/inngest/` and each app's prefix. Rotate by writing new values to all of them (`scripts/ssm-secret.sh prod INNGEST_SIGNING_KEY inngest,gateway,cron,meeting-service,meeting-cron --generate`), then force a new deployment of every service.
 - The dashboard has no login, so it is never exposed. Open it with an SSM port forward to the running task (needs `session-manager-plugin`):
 
   ```bash
@@ -51,7 +51,7 @@ PROD runs its own Inngest server (`inngest/inngest`, version pinned in `INNGEST`
 
 Each service repo has `.github/workflows/deploy-aws.yml` (generated by `scripts/write-deploy-workflows.ts`):
 
-- push to the PROD branch (`main` for gateway and task-management, `master` for meeting and communication) builds `linux/arm64`, tags `:prod`, registers a new revision of every PROD task definition built from the image with the image pinned by digest (`<repo>@sha256:…`), and rolls the services onto it. Crons run the latest revision of their family;
+- push to the PROD branch (`main` for gateway, `master` for meeting) builds `linux/arm64`, tags `:prod`, registers a new revision of every PROD task definition built from the image with the image pinned by digest (`<repo>@sha256:…`), and rolls the services onto it. Crons run the latest revision of their family;
 - merges to `develop` deploy nothing. Changes reach PROD through the release PR (`develop` → the PROD branch). The deploy roles only trust the PROD branch.
 
 PROD task definitions never use a moving tag: `cdk synth` resolves `:prod` to its digest (`lib/image-digests.ts`), so a `cdk deploy` keeps whatever the last service deploy shipped. A `cdk deploy CollabuteProd` while a service deploy is in progress may pin the previous digest and roll the service back. The infra deploy workflow waits (up to 20 minutes, then fails) until no `collabute-prod` service has a rollout in progress, and only then runs `cdk deploy`, which synthesizes again and so resolves the digests at that moment. When deploying by hand, check first: `aws ecs describe-services --cluster collabute-prod --services <ids> --query 'services[].[serviceName,deployments[0].rolloutState,length(deployments)]'`.
@@ -89,7 +89,7 @@ npx cdk deploy CollabuteProd     # or --all
 Synth pins each image's current `prod` digest; the deploy workflow waits for running service deploys first (see "Deploying services").
 
 `cdk.json` context:
-- `prodCertificateArn`: ACM certificate for `api`, `meeting-api`, `tasks-api`, `comms-api`.collabute.ai.
+- `prodCertificateArn`: ACM certificate for `api` and `meeting-api`.collabute.ai. It is managed outside CDK and still lists the retired `tasks-api` and `comms-api` SANs; drop them the next time it is reissued.
 - `servicesEnabled`: `false` keeps every PROD service at 0 tasks and the cron schedules disabled. Set `true` once PROD secrets are in SSM.
 
 ## Email events (SES)
@@ -111,8 +111,6 @@ aws sns subscribe --topic-arn arn:aws:sns:us-east-1:529710251156:collabute-prod-
 |---|---|
 | gateway | `api.collabute.ai` |
 | meeting-service | `meeting-api.collabute.ai` |
-| task-management | `tasks-api.collabute.ai` |
-| communication | `comms-api.collabute.ai` |
 
 DNS is on Vercel (`vercel dns ... collabute.ai`). The apex CAA record allows `amazon.com` so ACM can issue.
 

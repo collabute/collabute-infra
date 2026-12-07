@@ -2,7 +2,7 @@
 # Store one rotated secret as a SecureString for every process that uses it.
 #
 #   pbpaste | scripts/ssm-secret.sh prod STRIPE_SECRET_KEY            # processes from docs/SECRETS-TODO.md
-#   pbpaste | scripts/ssm-secret.sh prod DATABASE_URL task-management # one group of a "separate values" key
+#   pbpaste | scripts/ssm-secret.sh prod DATABASE_URL meeting-service,meeting-cron # one group of a "separate values" key
 #   scripts/ssm-secret.sh prod INTERNAL_SERVICE_KEY --generate        # random 32-byte hex value
 #   scripts/ssm-secret.sh prod GITHUB_APP_PRIVATE_KEY --file key.pem
 #

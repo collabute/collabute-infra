@@ -44,75 +44,69 @@ Side effects to expect: the one iMessage connection must re-verify (its phone ha
 
 Not needed: `GOOGLE_TOKEN_ENCRYPTION_KEY`, `JWT_SECRET` and `POSTGRES_PASSWORD` are not read by any service.
 
-`communication/GOOGLE_CLIENT_SECRET` is a placeholder (`not-required-for-this-service`), stored as plain config.
-
 ## PROD
 
 | Key | Processes | Note |
 |---|---|---|
-| `AI_GATEWAY_API_KEY` | gateway, cron, meeting-service, meeting-cron, task-management, communication |  |
+| `AI_GATEWAY_API_KEY` | gateway, cron, meeting-service, meeting-cron |  |
 | `CALCOM_CLIENT_SECRET` | gateway |  |
 | `CALENDLY_CLIENT_SECRET` | gateway |  |
 | `CALENDLY_WEBHOOK_SIGNING_KEY` | gateway |  |
 | `CAPTURE_BOT_AUTHORITY_KEYS_JSON` | meeting-service, meeting-cron |  |
 | `DATABASE_AUDIT_URL` | gateway, cron |  |
-| `DATABASE_URL` | gateway, cron **/** meeting-service, meeting-cron **/** task-management **/** communication, imessage-worker | separate values |
-| `DEEPGRAM_API_KEY` | meeting-service, meeting-cron, task-management, communication |  |
+| `DATABASE_URL` | gateway, cron **/** meeting-service, meeting-cron | separate values |
+| `DEEPGRAM_API_KEY` | meeting-service, meeting-cron |  |
 | `EMAIL_PREFERENCE_TOKEN_SECRET` | gateway |  |
-| `ENCRYPTION_KEY` | gateway, cron, meeting-service, meeting-cron, task-management, communication |  |
+| `ENCRYPTION_KEY` | gateway, cron, meeting-service, meeting-cron |  |
 | `GITHUB_APP_CLIENT_SECRET` | gateway |  |
 | `GITHUB_APP_PRIVATE_KEY` | gateway |  |
 | `GITHUB_APP_WEBHOOK_SECRET` | gateway |  |
-| `GOOGLE_CLIENT_SECRET` | gateway, cron **/** communication | separate values |
-| `GOOGLE_TOKEN_ENCRYPTION_KEY` | meeting-service, meeting-cron, task-management, communication |  |
+| `GOOGLE_CLIENT_SECRET` | gateway, cron |  |
+| `GOOGLE_TOKEN_ENCRYPTION_KEY` | meeting-service, meeting-cron |  |
 | `GOOGLE_WEB_CLIENT_SECRET` | gateway |  |
-| `INNGEST_EVENT_KEY` | gateway, cron, meeting-service, meeting-cron, task-management, communication |  |
-| `INNGEST_SIGNING_KEY` | gateway, cron, meeting-service, meeting-cron, task-management, communication |  |
-| `INTERNAL_SERVICE_KEY` | gateway, cron, meeting-service, meeting-cron, task-management, communication, imessage-worker |  |
-| `JIRA_CLIENT_SECRET` | gateway, cron, task-management |  |
-| `JWT_SECRET` | meeting-service, meeting-cron, task-management, communication |  |
+| `INNGEST_EVENT_KEY` | gateway, cron, meeting-service, meeting-cron |  |
+| `INNGEST_SIGNING_KEY` | gateway, cron, meeting-service, meeting-cron |  |
+| `INTERNAL_SERVICE_KEY` | gateway, cron, meeting-service, meeting-cron |  |
+| `JIRA_CLIENT_SECRET` | gateway, cron |  |
+| `JWT_SECRET` | meeting-service, meeting-cron |  |
 | `LANGFUSE_SECRET_KEY` | gateway, cron |  |
-| `LINEAR_CLIENT_SECRET` | gateway, cron, task-management **/** meeting-service, meeting-cron, communication | separate values |
-| `LINEAR_WEBHOOK_SECRET` | gateway, cron, task-management |  |
+| `LINEAR_CLIENT_SECRET` | gateway, cron **/** meeting-service, meeting-cron | separate values |
+| `LINEAR_WEBHOOK_SECRET` | gateway, cron |  |
 | `MEETING_CAPTURE_PARTICIPANT_EMAIL_HMAC_SECRET` | meeting-service, meeting-cron |  |
 | `MEETING_CAPTURE_PARTICIPANT_EMAIL_KEY_BASE64` | meeting-service, meeting-cron |  |
 | `MICROSOFT_CLIENT_SECRET` | gateway |  |
 | `MIGRATION_DATABASE_URL` | gateway |  |
 | `NOTION_CLIENT_SECRET` | gateway |  |
-| `OPENAI_API_KEY` | meeting-service, meeting-cron, task-management, communication |  |
+| `OPENAI_API_KEY` | meeting-service, meeting-cron |  |
 | `OPENAI_KEY` | gateway |  |
-| `OPENROUTER_API_KEY` | gateway, meeting-service, task-management, communication |  |
-| `PHOTON_PROJECT_SECRET` | communication, imessage-worker |  |
+| `OPENROUTER_API_KEY` | gateway, meeting-service |  |
 | `POSTGRES_PASSWORD` | gateway, meeting-service, meeting-cron |  |
 | `POSTHOG_LIFECYCLE_WEBHOOK_SECRET` | gateway |  |
 | `RECALL_API_KEY` | meeting-service, meeting-cron |  |
 | `RECALL_WEBHOOK_SECRET` | meeting-service, meeting-cron |  |
 | `RESEND_API_KEY` | gateway, cron |  |
-| `SLACK_CLIENT_SECRET` | gateway, cron, communication |  |
-| `SLACK_SIGNING_SECRET` | gateway, cron, communication |  |
+| `SLACK_CLIENT_SECRET` | gateway, cron |  |
+| `SLACK_SIGNING_SECRET` | gateway, cron |  |
 | `SONIOX_API_KEY` | meeting-service |  |
 | `STRIPE_SECRET_KEY` | gateway, cron |  |
 | `STRIPE_WEBHOOK_SECRET` | gateway **/** cron | separate values |
 | `TAVILY_API_KEY` | meeting-service, meeting-cron |  |
-| `TEAMS_APP_PASSWORD` | communication |  |
-| `TEAMS_APP_SECRET` | communication |  |
-| `TOKEN_ENCRYPTION_KEY` | communication **/** imessage-worker | separate values |
 | `TYPESAFE_API_KEY` | gateway |  |
 | `VERCEL_AI_GATEWAY_KEY` | meeting-service, meeting-cron |  |
 | `VERCEL_CLIENT_SECRET` | gateway, cron |  |
 | `WORKOS_ACTIONS_SECRET` | gateway, cron |  |
-| `WORKOS_API_KEY` | gateway, cron, meeting-service **/** meeting-cron, task-management, communication | separate values |
-| `WORKOS_COOKIE_PASSWORD` | gateway, cron, meeting-service, meeting-cron, task-management, communication |  |
+| `WORKOS_API_KEY` | gateway, cron, meeting-service **/** meeting-cron | separate values |
+| `WORKOS_COOKIE_PASSWORD` | gateway, cron, meeting-service, meeting-cron |  |
 | `WORKOS_WEBHOOK_SECRET` | gateway, cron |  |
 
 Kept as empty strings, nothing to set unless you start using them:
 
-- `GOOGLE_AI_API_KEY`: meeting-service, meeting-cron, task-management, communication
-- `GOOGLE_CLIENT_SECRET`: meeting-service, meeting-cron, task-management
-- `GROQ_API_KEY`: meeting-service, meeting-cron, task-management, communication
+- `GOOGLE_AI_API_KEY`: meeting-service, meeting-cron
+- `GOOGLE_CLIENT_SECRET`: meeting-service, meeting-cron
+- `GROQ_API_KEY`: meeting-service, meeting-cron
 - `NEO4J_PASSWORD`: cron
-- `S3_ACCESS_KEY`: meeting-service, meeting-cron, task-management, communication
-- `S3_SECRET_KEY`: meeting-service, meeting-cron, task-management, communication
-- `SLACK_CLIENT_SECRET`: meeting-service, meeting-cron, task-management
-- `SLACK_SIGNING_SECRET`: meeting-service, meeting-cron, task-management
+- `S3_ACCESS_KEY`: meeting-service, meeting-cron
+- `S3_SECRET_KEY`: meeting-service, meeting-cron
+- `SLACK_CLIENT_SECRET`: meeting-service, meeting-cron
+- `SLACK_SIGNING_SECRET`: meeting-service, meeting-cron
 
